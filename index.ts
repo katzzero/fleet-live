@@ -1,5 +1,5 @@
 import { Plugin } from "@opencode/plugin"
-import { Fleet, type AgentConfig, type Snapshot } from "./rpc.js"
+import { Fleet, MAIL_MAX_CHARS, type AgentConfig, type Letter, type Snapshot } from "./rpc.js"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
@@ -18,6 +18,7 @@ type Pref = { server: string; project: string; expires: number }
 type Counts = { input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number }
 const PREFS_KEY = "prefs"
 const DISABLED_KEY = "disabled"
+const LETTERS_KEY = "letters"
 const zeroCounts = (): Counts => ({ input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 })
 function addTokens(into: Counts, t: any) {
   into.input += Number(t?.input ?? 0)
@@ -128,6 +129,35 @@ export default Plugin.define({
         await storage.set(DISABLED_KEY, [...disabled])
       } catch {}
     }
+    // Correio entre projetos: mesma storage compartilhada das prefs.
+    let letters: Letter[] = []
+    async function loadLetters() {
+      try {
+        const saved = ((await storage.get(LETTERS_KEY)) ?? []) as Letter[]
+        letters = Array.isArray(saved) ? saved : []
+      } catch {}
+    }
+    async function saveLetters() {
+      try {
+        await storage.set(LETTERS_KEY, letters)
+      } catch {}
+    }
+    async function sendLetter(from: string, fromName: string, to: string, toName: string, body: string) {
+      const letter: Letter = {
+        id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        from,
+        fromName: fromName || from,
+        to,
+        toName: toName || to,
+        body,
+        at: Date.now(),
+        read: false,
+      }
+      await loadLetters()
+      letters.push(letter)
+      await saveLetters()
+      return letter
+    }
     const projectNames = new Map<string, string>()
     const rememberProject = (id: unknown, location: unknown) => {
       const key = String(id ?? "")
@@ -162,6 +192,8 @@ export default Plugin.define({
 
     let states: HostState[] = []
     let callerID = ""
+    let callerProject: { id: string; name: string } | undefined
+    const sessionProjects = new Map<string, { id: string; name: string }>()
     let allSessions: { id: string; parent: string }[] = []
     let snap: Snapshot = {
       updated: 0,
@@ -171,6 +203,7 @@ export default Plugin.define({
       prefs: [],
       disabled: [],
       tokens: { total: zeroCounts(), projects: [] },
+      letters: [],
     }
     let fleetReg: Awaited<ReturnType<typeof ctx.rpc.register<typeof Fleet>>> | undefined
     let providerReg: { dispose: () => Promise<void> } | undefined
@@ -189,7 +222,7 @@ export default Plugin.define({
     const root = join(process.env.HOME ?? "", ".config", "opencode")
     const cfg = JSON.parse(readFileSync(join(root, "opencode.json"), "utf8"))
     const limits = new Map<string, number>()
-    for (const [pid, prov] of Object.entries<any>(cfg.provider ?? {})) {
+    for (const [pid, prov] of Object.entries<any>({ ...(cfg.provider ?? {}), ...(cfg.providers ?? {}) })) {
       for (const [mid, model] of Object.entries<any>(prov.models ?? {})) {
         limits.set(`${pid}/${mid}`, Number(model?.limit?.context ?? 0))
       }
@@ -251,7 +284,7 @@ export default Plugin.define({
       )
     }
 
-    function render(s: Snapshot, agentID?: string) {
+    function render(s: Snapshot, agentID?: string, project?: { id: string; name: string }) {
       const now = Date.now()
       const short = (id: string) => id.slice(-6)
       const agentLine = s.agents.map((a) => `${a.id}(${a.sessions.length})`).join(" ") || "nenhum"
@@ -275,7 +308,19 @@ export default Plugin.define({
         (s.tokens.projects.length
           ? ` | ${s.tokens.projects.slice(0, 4).map((p) => `${p.name} ${compact(p.input + p.output)}`).join(" ")}`
           : "")
-      return `<fleet-live>${current}\nagentes: ${agentLine}\nservidores: ${serverLine}${prefLine(now)}${tokLine}\n</fleet-live>`
+      let mailLine = ""
+      const p = project
+      if (p) {
+        const pending = s.letters.filter(
+          (l) => !l.read && (l.to === p.id || l.toName.toLowerCase() === p.name.toLowerCase()),
+        )
+        if (pending.length) {
+          const senders = [...new Set(pending.map((l) => l.fromName))]
+          const names = senders.slice(0, 3).join(", ") + (senders.length > 3 ? ` +${senders.length - 3}` : "")
+          mailLine = `\n✉ ${pending.length} carta(s) nova(s) de ${names} — use fleet_mail_read`
+        }
+      }
+      return `<fleet-live>${current}\nagentes: ${agentLine}\nservidores: ${serverLine}${prefLine(now)}${tokLine}${mailLine}\n</fleet-live>`
     }
 
     async function refresh() {
@@ -321,6 +366,14 @@ export default Plugin.define({
         byProvider.set(s.provider, p)
       }
 
+      const tokens = collectTokens(listed)
+      sessionProjects.clear()
+      for (const s of listed) {
+        const pid = String(s?.projectID ?? "")
+        if (!pid) continue
+        sessionProjects.set(String(s.id), { id: pid, name: projectNames.get(pid) ?? pid.slice(0, 8) })
+      }
+      await loadLetters()
       snap = {
         updated: now,
         agents: [...agents].map(([id, ids]) => ({ id, sessions: ids })),
@@ -334,7 +387,8 @@ export default Plugin.define({
         sessions,
         prefs: activePrefs(now),
         disabled: [...disabled],
-        tokens: collectTokens(listed),
+        tokens,
+        letters: [...letters].sort((a, b) => b.at - a.at),
       }
 
       if (fleetReg) void fleetReg.events.emit("updated", { updated: now })
@@ -342,6 +396,7 @@ export default Plugin.define({
 
     await loadPrefs()
     await loadDisabled()
+    await loadLetters()
     providerReg = await ctx.provider.transform((editor) => {
       for (const provider of disabled) editor.remove(provider)
     })
@@ -371,20 +426,33 @@ export default Plugin.define({
       snapshot: async () => {
         await loadPrefs()
         await loadDisabled()
-        return { ...snap, prefs: activePrefs(Date.now()), disabled: [...disabled] }
+        await loadLetters()
+        return {
+          ...snap,
+          prefs: activePrefs(Date.now()),
+          disabled: [...disabled],
+          letters: [...letters].sort((a, b) => b.at - a.at),
+        }
       },
       setServer: async (input) => {
-        const key = String(input.server ?? "").trim().toLowerCase()
+        const value = input as { server?: string; enabled?: boolean }
+        const key = String(value.server ?? "").trim().toLowerCase()
         const host = targets.find((h) => h.provider === key || h.label.toLowerCase() === key)
-        if (!host || typeof input.enabled !== "boolean") return { ok: false, label: key, enabled: false }
-        await applyServer(host, input.enabled)
-        return { ok: true, label: host.label, enabled: input.enabled }
+        if (!host || typeof value.enabled !== "boolean") return { ok: false, label: key, enabled: false }
+        await applyServer(host, value.enabled)
+        return { ok: true, label: host.label, enabled: value.enabled }
       },
     })
 
     const hookReg = await ctx.session.hook("context", (event) => {
-      callerID = String((event as { sessionID?: string }).sessionID ?? "")
-      event.system.push({ type: "text", text: render(snap, String(event.agent)) })
+      // Falha aberta: um erro do plugin nunca pode impedir um prompt.
+      try {
+        callerID = String((event as { sessionID?: string }).sessionID ?? "")
+        callerProject = sessionProjects.get(callerID)
+        event.system.push({ type: "text", text: render(snap, String(event.agent), callerProject) })
+      } catch {
+        // silencioso por design: o prompt segue sem o contexto do fleet-live
+      }
     })
 
     const toolReg = await ctx.tool.transform((editor) => {
@@ -395,7 +463,7 @@ export default Plugin.define({
         options: { codemode: false },
         execute: async () => {
           await refresh()
-          return { content: render(snap) }
+          return { content: render(snap, undefined, callerProject) }
         },
       })
       editor.add({
@@ -556,6 +624,93 @@ export default Plugin.define({
           } catch (error) {
             return { content: `falha ao interromper ${target.id.slice(-6)}: ${(error as Error)?.message ?? String(error)}` }
           }
+        },
+      })
+      editor.add({
+        name: "fleet_mail_send",
+        description:
+          "Send a letter (prompt-like text) from the calling agent's project to another project. The sender is inferred from the current session. The recipient may be a project id or name. Max 8000 characters.",
+        input: {
+          type: "object",
+          properties: {
+            to: { type: "string", description: "Recipient project id or name" },
+            toName: { type: "string", description: "Recipient display name (optional)" },
+            body: { type: "string", description: "Letter text (max 8000 chars)" },
+          },
+          required: ["to", "body"],
+          additionalProperties: false,
+        },
+        options: { codemode: false },
+        execute: async (input) => {
+          const from = callerProject ?? sessionProjects.get(callerID)
+          if (!from) return { content: "recusado: projeto da sessão chamadora desconhecido" }
+          const value = input as { to?: string; toName?: string; body?: string }
+          const to = String(value.to ?? "").trim()
+          const body = String(value.body ?? "")
+          if (!to) return { content: "destinatário obrigatório" }
+          if (!body.trim()) return { content: "texto da carta vazio" }
+          if (body.length > MAIL_MAX_CHARS)
+            return { content: `carta excede ${MAIL_MAX_CHARS} caracteres` }
+          const known = [...projectNames].find(([id, name]) => id === to || name.toLowerCase() === to.toLowerCase())
+          const letter = await sendLetter(from.id, from.name, known?.[0] ?? to, value.toName?.trim() || known?.[1] || to, body)
+          return { content: `carta enviada: ${from.name} → ${letter.toName} (${letter.id})` }
+        },
+      })
+      editor.add({
+        name: "fleet_mail_read",
+        description:
+          "Read letters addressed to the calling agent's project. By default returns only unread ones and marks them read; pass all: true to see the full history (read and unread). Letters arrive only when you call this tool — nothing is injected into the prompt.",
+        input: {
+          type: "object",
+          properties: { all: { type: "boolean", description: "Include already-read letters (history)" } },
+          additionalProperties: false,
+        },
+        options: { codemode: false },
+        execute: async (input) => {
+          const project = callerProject ?? sessionProjects.get(callerID)
+          if (!project) return { content: "recusado: projeto da sessão chamadora desconhecido" }
+          const all = (input as { all?: boolean }).all === true
+          await loadLetters()
+          const addressed = letters.filter(
+            (l) => l.to === project.id || l.toName.toLowerCase() === project.name.toLowerCase(),
+          )
+          const selected = all ? addressed : addressed.filter((l) => !l.read)
+          const lines = selected.map((l) => {
+            const state = l.read ? "lida" : "nova"
+            return `[${state} · de ${l.fromName} (${l.from}) · ${new Date(l.at).toLocaleString()}] ${l.body}`
+          })
+          const fresh = selected.filter((l) => !l.read)
+          for (const l of fresh) l.read = true
+          if (fresh.length) await saveLetters()
+          return {
+            content: lines.length
+              ? lines.join("\n---\n")
+              : `nenhuma carta ${all ? "" : "pendente "}para ${project.name} (${project.id})`,
+          }
+        },
+      })
+      editor.add({
+        name: "fleet_mail_clear",
+        description:
+          "Delete letters addressed to the calling agent's project. Pass id to remove one letter, or omit it to clear all of your project's letters. Only letters addressed to your own project are affected.",
+        input: {
+          type: "object",
+          properties: { id: { type: "string", description: "Letter id; omit to clear all addressed letters" } },
+          additionalProperties: false,
+        },
+        options: { codemode: false },
+        execute: async (input) => {
+          const project = callerProject ?? sessionProjects.get(callerID)
+          if (!project) return { content: "recusado: projeto da sessão chamadora desconhecido" }
+          const id = String((input as { id?: string }).id ?? "").trim()
+          await loadLetters()
+          const addressed = (l: Letter) =>
+            l.to === project.id || l.toName.toLowerCase() === project.name.toLowerCase()
+          const before = letters.length
+          letters = letters.filter((l) => !(addressed(l) && (!id || l.id === id)))
+          const removed = before - letters.length
+          if (removed) await saveLetters()
+          return { content: removed ? `${removed} carta(s) removida(s)` : "nenhuma carta encontrada para remover" }
         },
       })
     })

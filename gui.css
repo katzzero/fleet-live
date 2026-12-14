@@ -291,3 +291,80 @@
   opacity: 0.35;
   font-size: 11px;
 }
+
+/* correio entre projetos */
+.fl-mailbar {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  padding: 0 4px;
+  border: 1px solid var(--accent, #6c8cff);
+  border-radius: 3px;
+  color: var(--accent, #6c8cff);
+}
+
+.fl-mail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.fl-mail-line {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  width: 100%;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  color: inherit;
+  border: 1px solid var(--border, #333);
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.fl-mail-line:hover {
+  border-color: var(--accent, #6c8cff);
+  background: color-mix(in srgb, var(--accent, #6c8cff) 10%, transparent);
+}
+
+.fl-mail-name {
+  font-weight: 700;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fl-mail-arrow {
+  opacity: 0.4;
+}
+
+.fl-mail-doc {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  font-size: 12px;
+}
+
+.fl-mail-doc-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border, #333);
+}
+
+.fl-mail-doc-route {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.fl-mail-doc-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}

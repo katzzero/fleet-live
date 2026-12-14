@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { Command, Panel, Plugin, Slot, Style } from "@opencode/plugin/gui"
-import { Fleet, type Snapshot } from "./rpc"
+import { Fleet, type Letter, type Snapshot } from "./rpc"
 import { For, Show, createSignal, onCleanup } from "solid-js"
 import css from "./gui.css?inline"
 
@@ -140,7 +140,66 @@ function PrefRows(props: { prefs: Snapshot["prefs"] }) {
   )
 }
 
-function FleetView(props: { snap: () => Snapshot | undefined; onToggle: (h: Host) => void }) {
+function MailView(props: { letters: Letter[]; onOpen: (id: string) => void }) {
+  const pending = () => props.letters.filter((l) => !l.read)
+  return (
+    <div class="fl-section">
+      <div class="fl-heading">
+        <span>correio pendente</span>
+        <span class="fl-meta">{pending().length}</span>
+      </div>
+      <Show when={pending().length} fallback={<div class="fl-empty">nenhuma carta pendente</div>}>
+        <div class="fl-mail-list">
+          <For each={pending()}>
+            {(l) => (
+              <button
+                type="button"
+                class="fl-mail-line"
+                title={`${clock(l.at)} · ${l.body.slice(0, 160)}`}
+                onClick={() => props.onOpen(l.id)}
+              >
+                <span class="fl-mail-name">{l.fromName}</span>
+                <span class="fl-meta">({short(l.from)})</span>
+                <span class="fl-mail-arrow">→</span>
+                <span class="fl-mail-name">{l.toName}</span>
+                <span class="fl-meta">({short(l.to)})</span>
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+function MailTab(props: { snap: () => Snapshot | undefined; id: () => string }) {
+  const letter = () => props.snap()?.letters.find((l) => l.id === props.id())
+  return (
+    <Show when={letter()} fallback={<div class="fl-empty">carta não encontrada</div>}>
+      {(l) => (
+        <div class="fl-mail-doc">
+          <div class="fl-mail-doc-head">
+            <span class="fl-mail-route">
+              <span class="fl-meta">de</span> <span class="fl-mail-name">{l().fromName}</span>{" "}
+              <span class="fl-meta">({l().from})</span>
+              <span class="fl-mail-arrow">→</span>
+              <span class="fl-meta">para</span> <span class="fl-mail-name">{l().toName}</span>{" "}
+              <span class="fl-meta">({l().to})</span>
+            </span>
+            <span class="fl-meta">{new Date(l().at).toLocaleString()}</span>
+          </div>
+          <div class="fl-mail-doc-body">{l().body}</div>
+        </div>
+      )}
+    </Show>
+  )
+}
+
+function FleetView(props: {
+  snap: () => Snapshot | undefined
+  onToggle: (h: Host) => void
+  onOpenMail: (id: string) => void
+}) {
   const s = () => props.snap()
   const active = () => s()?.hosts.filter((h) => h.ok && h.models.length).length ?? 0
   return (
@@ -168,6 +227,8 @@ function FleetView(props: { snap: () => Snapshot | undefined; onToggle: (h: Host
         <AgentRows agents={s()?.agents ?? []} />
       </div>
 
+      <MailView letters={s()?.letters ?? []} onOpen={props.onOpenMail} />
+
       <div class="fl-section">
         <div class="fl-heading">
           <span>tokens por projeto</span>
@@ -184,7 +245,7 @@ function FleetView(props: { snap: () => Snapshot | undefined; onToggle: (h: Host
         <PrefRows prefs={s()?.prefs ?? []} />
       </div>
 
-      <div class="fl-hint">atualização automática a cada 3 s · origem: /api/ps + sessões locais</div>
+      <div class="fl-hint">atualização automática a cada 3 s · origem: /api/ps + sessões locais · correio: storage do plugin</div>
     </div>
   )
 }
@@ -221,6 +282,13 @@ export default Plugin.define({
       } catch {}
     }
 
+    const pendingCount = () => (snap()?.letters ?? []).filter((l) => !l.read).length
+    const openMail = (id: string) => {
+      const session = ctx.sessions.current() ?? ctx.sessions.list()[0]
+      if (!session) return
+      ctx.layout.open(`${ctx.id}:mail:${id}`, session, { background: true })
+    }
+
     const open = () => {
       const session = ctx.sessions.current() ?? ctx.sessions.list()[0]
       if (session) ctx.layout.open(`${ctx.id}:fleet`, session, { background: true })
@@ -241,6 +309,9 @@ export default Plugin.define({
             <span class="fl-tokbar" title="tokens: novo (não-cacheado) + visível — cache lido não incluído">
               {compact(snap()!.tokens.total.input + snap()!.tokens.total.output)}
             </span>
+          </Show>
+          <Show when={pendingCount() > 0}>
+            <span class="fl-mailbar" title="cartas pendentes entre projetos">✉ {pendingCount()}</span>
           </Show>
           <span class="fl-meta">{snap()?.agents.length ?? 0} ag</span>
           <span class="fl-clock">{clock(snap()?.updated ?? 0)}</span>
@@ -273,7 +344,21 @@ export default Plugin.define({
               },
             ]
           : [],
-      render: () => <FleetView snap={snap} onToggle={toggle} />,
+      render: () => <FleetView snap={snap} onToggle={toggle} onOpenMail={openMail} />,
+    })
+
+    ctx.add(Panel, {
+      id: "mail",
+      region: "side",
+      width: "narrow",
+      list: (input) =>
+        input.open
+          .filter((id) => id.startsWith("mail:"))
+          .map((id) => {
+            const letter = snap()?.letters.find((l) => l.id === id.slice(5))
+            return { id, title: letter ? `${letter.fromName} → ${letter.toName}` : "carta", closable: "hover" as const }
+          }),
+      render: (props) => <MailTab snap={snap} id={() => props.tab.id.slice(5)} />,
     })
   },
 })

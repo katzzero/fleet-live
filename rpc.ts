@@ -1,5 +1,8 @@
 import { Rpc } from "@opencode/plugin/rpc"
 
+/** Limite de caracteres por carta (~2k tokens). Aplicado no servidor, na tool e no GUI. */
+export const MAIL_MAX_CHARS = 8_000
+
 const session = {
   type: "object",
   properties: {
@@ -87,6 +90,22 @@ const tokens = {
   additionalProperties: false,
 } as const
 
+const letter = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    from: { type: "string" },
+    fromName: { type: "string" },
+    to: { type: "string" },
+    toName: { type: "string" },
+    body: { type: "string" },
+    at: { type: "number" },
+    read: { type: "boolean" },
+  },
+  required: ["id", "from", "fromName", "to", "toName", "body", "at", "read"],
+  additionalProperties: false,
+} as const
+
 const host = {
   type: "object",
   properties: {
@@ -128,8 +147,9 @@ export const Fleet = Rpc.define({
           prefs: { type: "array", items: pref },
           disabled: { type: "array", items: { type: "string" } },
           tokens: tokens,
+          letters: { type: "array", items: letter },
         },
-        required: ["updated", "agents", "hosts", "sessions", "prefs", "disabled", "tokens"],
+        required: ["updated", "agents", "hosts", "sessions", "prefs", "disabled", "tokens", "letters"],
         additionalProperties: false,
       },
     },
@@ -167,6 +187,17 @@ export const Fleet = Rpc.define({
   },
 })
 
+export type Letter = {
+  id: string
+  from: string
+  fromName: string
+  to: string
+  toName: string
+  body: string
+  at: number
+  read: boolean
+}
+
 export type Snapshot = {
   updated: number
   agents: { id: string; sessions: string[] }[]
@@ -186,6 +217,7 @@ export type Snapshot = {
       cacheWrite: number
     }[]
   }
+  letters: Letter[]
 }
 
 

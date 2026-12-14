@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check": "npm exec --yes --package=typescript@5 -- tsc --noEmit -p tsconfig.check.json"
   },
   "exports": {
     ".": "./index.ts",

@@ -6,7 +6,7 @@ The core idea: an orchestrator should choose *where* to delegate based on what i
 
 ## Features
 
-- **Live context block** — a `<fleet-live>` block is injected into the agent's system prompt with active agents, per-host resident models, session IDs, and token totals.
+- **Live context block** — a `<fleet-live>` block is injected into the agent's system prompt with active agents, per-host resident models, session IDs, and token totals. When the active session's project has unread letters, a short `✉ N carta(s) nova(s) de … — use fleet_mail_read` line is appended; the letter text itself is never injected.
 - **Token accounting** — aggregate tokens across all sessions with a grand total and a per-project breakdown (project names derived from each session's `location.directory`). Labels match the engine's semantics: `novo` = non-cached input, `visível` = output excluding reasoning, `raciocínio` = reasoning, `cache lido` = prompt-cache reads (reused prefix, not new consumption).
 - **`fleet_status`** — on-demand snapshot of agents in session and resident models per server.
 - **`agent_config`** — resolved model, quantization and context limit for one agent (or all).
@@ -14,9 +14,10 @@ The core idea: an orchestrator should choose *where* to delegate based on what i
 - **`fleet_interrupt`** — interrupt a stuck or superseded run by session ID or agent name. Restricted to sessions descended from the caller, so an agent can never kill work started by someone else.
 - **Desktop GUI** — a compact bottom bar (`FROTA`) with a token pill, a side panel with per-project token bars, and a `/frota` command.
 - **Terminal UI** — a footer indicator, a `fleet-status` slash command, and a panel with token totals.
-- **RPC** — a shared `Fleet` contract (`snapshot`, `agentConfig`, `updated` event) consumed by both UIs.
+- **RPC** — a shared `Fleet` contract (`snapshot`, `agentConfig`, `setServer`, `updated` event) consumed by both UIs.
+- **Inter-project mail** — agents exchange letters with `fleet_mail_send` / `fleet_mail_read`. Sender is inferred from the calling session's project (id + name); recipient is a project id or name. Nothing is injected into the prompt: the recipient must call `fleet_mail_read`. Only that tool marks a letter as read — opening it in the GUI is passive. Max 8000 characters per letter; history stays in plugin storage.
 
-All preference state is in-memory: it expires on its own and is wiped on restart. Nothing is written to config.
+Preferences are in-memory: they expire on their own and are wiped on restart. Letters persist in plugin storage. Nothing is written to config.
 
 ## Install
 
@@ -52,6 +53,9 @@ Restart OpenCode after changing the plugin list or its `options`.
 | `fleet_prefer { server, project?, ttl?, clear? }` | Advisory affinity. TTL accepts `30m`, `6h`, `1d` or seconds; defaults to `6h`, max `7d`. One project per server: locked until TTL expires or the owner clears it with `clear: true` and the same project. |
 | `fleet_server { server, enabled? }` | Enable or disable a server. Disabled providers are removed from the picker and delegation to their agents is refused. Persists across restarts. Omit `enabled` to report status. The desktop panel has an `on/off` toggle per server. |
 | `fleet_interrupt { sessionID?, agent? }` | Stop a running session by full/6-char ID or agent name. Only descendants of the caller are eligible. |
+| `fleet_mail_send { to, body, toName? }` | Send a letter from the calling agent's project to another project (id or name). Max 8000 chars. |
+| `fleet_mail_read { all? }` | Read letters addressed to the calling agent's project. Default: unread only, marking them read; `all: true` shows the full history. |
+| `fleet_mail_clear { id? }` | Delete letters addressed to the calling agent's project. Omit `id` to clear all of them. |
 
 `fleet_interrupt` fails closed: if the calling session cannot be identified, or the target was created by another session, it refuses. This prevents an agent from cancelling work it did not start.
 
@@ -61,7 +65,7 @@ Restart OpenCode after changing the plugin list or its `options`.
 
 ## UI
 
-- **Desktop** — a `FROTA` bar pinned to the bottom of the window; click it (or run `/frota`) to open the side panel. The panel shows every configured host with an `on/off` toggle; the bar shows the first six plus a `+N` counter. Each model name and size is derived from its tag, so no per-model table needs updating.
+- **Desktop** — a `FROTA` bar pinned to the bottom of the window; click it (or run `/frota`) to open the side panel. The panel shows every configured host with an `on/off` toggle; the bar shows the first six plus a `+N` counter. Each model name and size is derived from its tag, so no per-model table needs updating. The panel also lists pending letters as `sender → recipient`; clicking one marks it read and opens its text in a new side tab. An `✉` pill in the bar shows the pending count. Sending is done by agents via `fleet_mail_send`, not in the GUI.
 - **Terminal** — a `LIVE …` footer indicator plus a `fleet-status` slash command and panel.
 
 Both UIs poll the RPC snapshot on an interval and also refresh on the `updated` event pushed by the server.
