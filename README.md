@@ -6,8 +6,8 @@ The core idea: an orchestrator should choose *where* to delegate based on what i
 
 ## Features
 
-- **Live context block** — a `<fleet-live>` block is injected into the agent's system prompt with active agents, per-host resident models, session IDs, and token totals. When the active session's project has unread letters, a short `✉ N carta(s) nova(s) de … — use fleet_mail_read` line is appended; the letter text itself is never injected.
-- **Token accounting** — aggregate tokens across all sessions with a grand total and a per-project breakdown (project names derived from each session's `location.directory`). Labels match the engine's semantics: `novo` = non-cached input, `visível` = output excluding reasoning, `raciocínio` = reasoning, `cache lido` = prompt-cache reads (reused prefix, not new consumption).
+- **Live context block** — a `<fleet-live>` block is injected into the agent's system prompt with active agents, per-host resident models, session IDs, and token totals. When the active session's project has unread letters, a short `✉ N new letter(s) from … — use fleet_mail_read` line is appended; the letter text itself is never injected.
+- **Token accounting** — aggregate tokens across all sessions with a grand total and a per-project breakdown (project names derived from each session's `location.directory`). Labels match the engine's semantics: `new` = non-cached input, `visible` = output excluding reasoning, `reasoning` = reasoning, `cache-read` = prompt-cache reads (reused prefix, not new consumption).
 - **`fleet_status`** — on-demand snapshot of agents in session and resident models per server.
 - **`agent_config`** — resolved model, quantization and context limit for one agent (or all).
 - **`fleet_prefer`** — declare an advisory server↔project affinity with a TTL; never blocks delegation.

@@ -131,7 +131,7 @@ export default Plugin.define({
         await storage.set(DISABLED_KEY, [...disabled])
       } catch {}
     }
-    // Correio entre projetos: mesma storage compartilhada das prefs.
+    // Inter-project mail: same shared storage as preferences.
     let letters: Letter[] = []
     const autoSessions = new Set<string>()
     let autoOff = false
@@ -189,11 +189,11 @@ export default Plugin.define({
       return letter
     }
 
-    // Entrega automática: evento sintético na sessão aberta do projeto destinatário.
-    // Só acontece se aquela sessão tiver o toggle ligado; senão a carta fica pendente.
+    // Automatic delivery: synthetic event into the recipient project's open session.
+    // Only when that session has the toggle on; otherwise the letter stays pending.
     async function deliverToSession(letter: Letter, sessionID: string): Promise<boolean> {
       try {
-        const text = `✉ Carta de ${letter.fromName} (${letter.from}) → ${letter.toName} (${letter.to}):\n${letter.body}\n\nSe quiser responder, use fleet_mail_send.`
+        const text = `[LLM→LLM · terse]\n✉ Letter from ${letter.fromName} (${letter.from}) → ${letter.toName} (${letter.to}):\n${letter.body}\n\nReply via fleet_mail_send only if needed.`
         const synthetic = (
           ctx.session as unknown as { synthetic: (args: Record<string, unknown>) => Promise<unknown> }
         ).synthetic.bind(ctx.session)
@@ -202,7 +202,7 @@ export default Plugin.define({
           {
             sessionID,
             text,
-            description: `Carta de ${letter.fromName}`,
+            description: `Letter from ${letter.fromName}`,
             metadata: { fleetMail: letter.id },
             delivery: "queue",
           },
@@ -250,7 +250,7 @@ export default Plugin.define({
         if ((letter.delivered ?? []).some((d) => d.sessionID === target.id)) return
         await deliverToSession(letter, target.id)
       } catch {
-        // falha na entrega não apaga a carta: ela segue pendente
+        // a delivery failure never deletes the letter: it stays pending
       }
     }
     const projectNames = new Map<string, string>()
@@ -365,7 +365,7 @@ export default Plugin.define({
     function prefLine(now: number) {
       const items = activePrefs(now)
       if (!items.length) return ""
-      return `\npreferências: ${items.map((p) => `${p.server}=${p.project}(${p.ttl})`).join(" | ")}`
+      return `\npreferences: ${items.map((p) => `${p.server}=${p.project}(${p.ttl})`).join(" | ")}`
     }
 
     function configText(filter?: string) {
@@ -376,31 +376,31 @@ export default Plugin.define({
             const head = `${c.id}: ${c.host || c.provider} ${c.model}`
             return `${head} [${c.params} ctx ${Math.round(c.ctx / 1024)}K]`
           })
-          .join("\n") || "agente não encontrado"
+          .join("\n") || "agent not found"
       )
     }
 
     function render(s: Snapshot, agentID?: string, project?: { id: string; name: string }) {
       const now = Date.now()
       const short = (id: string) => id.slice(-6)
-      const agentLine = s.agents.map((a) => `${a.id}(${a.sessions.length})`).join(" ") || "nenhum"
+      const agentLine = s.agents.map((a) => `${a.id}(${a.sessions.length})`).join(" ") || "none"
       const serverLine =
         s.hosts
           .map((h) => {
-            const resident = h.models.join(",") || "livre"
+            const resident = h.models.join(",") || "free"
             const uses = h.sessions.map(short).join(",")
-            const off = disabled.has(h.provider) ? "[desligado]" : ""
+            const off = disabled.has(h.provider) ? "[disabled]" : ""
             return `${h.label}:${resident}${uses ? "<-" + uses : ""}${h.ok ? "" : "[offline]"}${off}`
           })
-          .join(" | ") || "nenhum"
+          .join(" | ") || "none"
       const cfg = agentID ? configs.get(agentID) : undefined
       const current = cfg
-        ? `\nagente: ${cfg.id} ${cfg.host || cfg.provider}/${cfg.model} [${cfg.params} ctx ${Math.round(cfg.ctx / 1024)}K]`
+        ? `\nagent: ${cfg.id} ${cfg.host || cfg.provider}/${cfg.model} [${cfg.params} ctx ${Math.round(cfg.ctx / 1024)}K]`
         : ""
       const t = s.tokens.total
       const compact = (n: number) =>
         n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n)
-      const tokLine = `\ntokens: novo ${compact(t.input)} visivel ${compact(t.output)} raciocinio ${compact(t.reasoning)} cache-lido ${compact(t.cacheRead)}` +
+      const tokLine = `\ntokens: new ${compact(t.input)} visible ${compact(t.output)} reasoning ${compact(t.reasoning)} cache-read ${compact(t.cacheRead)}` +
         (s.tokens.projects.length
           ? ` | ${s.tokens.projects.slice(0, 4).map((p) => `${p.name} ${compact(p.input + p.output)}`).join(" ")}`
           : "")
@@ -413,10 +413,10 @@ export default Plugin.define({
         if (pending.length) {
           const senders = [...new Set(pending.map((l) => l.fromName))]
           const names = senders.slice(0, 3).join(", ") + (senders.length > 3 ? ` +${senders.length - 3}` : "")
-          mailLine = `\n✉ ${pending.length} carta(s) nova(s) de ${names} — use fleet_mail_read`
+          mailLine = `\n✉ ${pending.length} new letter(s) from ${names} — use fleet_mail_read`
         }
       }
-      return `<fleet-live>${current}\nagentes: ${agentLine}\nservidores: ${serverLine}${prefLine(now)}${tokLine}${mailLine}\n</fleet-live>`
+      return `<fleet-live>${current}\nagents: ${agentLine}\nservers: ${serverLine}${prefLine(now)}${tokLine}${mailLine}\n</fleet-live>`
     }
 
     async function refresh() {
@@ -525,7 +525,7 @@ export default Plugin.define({
       const provider = (agentID ? configs.get(agentID)?.provider : undefined) || (modelRef ? modelRef.split("/")[0] : "")
       if (!provider || !disabled.has(provider)) return
       const label = hostOf.get(provider) ?? provider
-      throw new Error(`servidor ${label} (${provider}) está desabilitado; use outro agente ou reative com fleet_server`)
+      throw new Error(`server ${label} (${provider}) is disabled; use another agent or re-enable with fleet_server`)
     })
     await refresh()
     const timer = setInterval(() => void refresh(), POLL)
@@ -595,7 +595,7 @@ export default Plugin.define({
     })
 
     const hookReg = await ctx.session.hook("context", (event) => {
-      // Falha aberta: um erro do plugin nunca pode impedir um prompt.
+      // Fail open: a plugin error must never block a prompt.
       try {
         callerID = String((event as { sessionID?: string }).sessionID ?? "")
         callerProject = sessionProjects.get(callerID)
@@ -646,7 +646,7 @@ export default Plugin.define({
         execute: async (input) => {
           const value = input as { server?: string; project?: string; ttl?: string; clear?: boolean }
           const key = String(value.server ?? "").trim().toLowerCase()
-          if (!key) return { content: "servidor obrigatório" }
+          if (!key) return { content: "server required" }
           const label = hostOf.get(key) ?? targets.find((h) => h.label.toLowerCase() === key)?.label ?? key.toUpperCase()
           const now = Date.now()
           await loadPrefs()
@@ -660,32 +660,32 @@ export default Plugin.define({
                 await savePrefs()
                 snap.prefs = activePrefs(Date.now())
               }
-              return { content: current ? `preferência removida: ${label}` : `nenhuma preferência ativa: ${label}` }
+              return { content: current ? `preference removed: ${label}` : `no active preference: ${label}` }
             }
-            if (!requested) return { content: `informe o projeto ${owner.project} para remover: ${label}` }
+            if (!requested) return { content: `specify project ${owner.project} to remove: ${label}` }
             if (requested !== owner.project) {
-              return { content: `preferência travada: ${label}=${owner.project}. Apenas ${owner.project} pode remover.` }
+              return { content: `preference locked: ${label}=${owner.project}. Only ${owner.project} can remove.` }
             }
             prefs.delete(label)
             await savePrefs()
             snap.prefs = activePrefs(Date.now())
-            return { content: `preferência removida: ${label}` }
+            return { content: `preference removed: ${label}` }
           }
           if (!requested) {
             return owner
-              ? { content: `informe o projeto ${owner.project} para renovar, ou use clear com esse projeto` }
-              : { content: `nenhuma preferência ativa: ${label}` }
+              ? { content: `specify project ${owner.project} to renew, or use clear with that project` }
+              : { content: `no active preference: ${label}` }
           }
           if (owner && owner.project !== requested) {
             return {
-              content: `preferência travada: ${label}=${owner.project} (${remaining(owner.expires - now)}). Apenas ${owner.project} pode renovar ou remover.`,
+              content: `preference locked: ${label}=${owner.project} (${remaining(owner.expires - now)}). Only ${owner.project} can renew or remove.`,
             }
           }
           const ttl = parseTtl(value.ttl)
           prefs.set(label, { server: label, project: requested, expires: now + ttl })
           await savePrefs()
           snap.prefs = activePrefs(Date.now())
-          return { content: `preferência: ${label}=${requested} expira em ${remaining(ttl)}` }
+          return { content: `preference: ${label}=${requested} expires in ${remaining(ttl)}` }
         },
       })
       editor.add({
@@ -705,13 +705,13 @@ export default Plugin.define({
         execute: async (input) => {
           const value = input as { server?: string; enabled?: boolean }
           const key = String(value.server ?? "").trim().toLowerCase()
-          if (!key) return { content: "servidor obrigatório" }
+          if (!key) return { content: "server required" }
           const host = targets.find((h) => h.provider === key || h.label.toLowerCase() === key)
-          if (!host) return { content: `servidor desconhecido: ${key}. Use ${targets.map((h) => h.label).join("/")}` }
+          if (!host) return { content: `unknown server: ${key}. Use ${targets.map((h) => h.label).join("/")}` }
           await loadDisabled()
           const isOff = disabled.has(host.provider)
           if (typeof value.enabled !== "boolean") {
-            return { content: `${host.label} (${host.provider}) ${isOff ? "DESABILITADO" : "habilitado"}` }
+            return { content: `${host.label} (${host.provider}) ${isOff ? "DISABLED" : "enabled"}` }
           }
           return { content: await applyServer(host, value.enabled) }
         },
@@ -734,19 +734,19 @@ export default Plugin.define({
           const value = input as { sessionID?: string; agent?: string }
           const needle = String(value.sessionID ?? "").trim().toLowerCase()
           const agentNeedle = String(value.agent ?? "").trim().toLowerCase()
-          if (!needle && !agentNeedle) return { content: "sessionID ou agent obrigatório" }
+          if (!needle && !agentNeedle) return { content: "sessionID or agent required" }
           let hits = snap.sessions.filter((s) => {
             if (needle) return s.id.toLowerCase() === needle || s.id.toLowerCase().endsWith(needle)
             return s.agent.toLowerCase() === agentNeedle || s.agent.toLowerCase().includes(agentNeedle)
           })
-          if (!hits.length) return { content: "nenhuma sessão ativa encontrada" }
-          if (!callerID) return { content: "recusado: sessão chamadora desconhecida" }
+          if (!hits.length) return { content: "no active session found" }
+          if (!callerID) return { content: "refused: calling session unknown" }
           const own = descendants(callerID, allSessions)
           hits = hits.filter((s) => own.has(s.id))
           if (!hits.length)
-            return { content: "recusado: sessão não foi criada por quem chamou (não é descendente)" }
+            return { content: "refused: session was not created by the caller (not a descendant)" }
           if (hits.length > 1)
-            return { content: `ambíguo: ${hits.map((s) => `${s.agent}:${s.id.slice(-6)}`).join(" ")}` }
+            return { content: `ambiguous: ${hits.map((s) => `${s.agent}:${s.id.slice(-6)}`).join(" ")}` }
           const target = hits[0]
           try {
             const interrupt = (ctx.session as unknown as {
@@ -766,20 +766,20 @@ export default Plugin.define({
                 last = error
               }
             }
-            if (res === undefined) throw last ?? new Error("interrupt sem resposta")
+            if (res === undefined) throw last ?? new Error("interrupt got no response")
             const interruptedFlag = (res as { interrupted?: boolean })?.interrupted ?? (res as { data?: { interrupted?: boolean } })?.data?.interrupted
             return {
-              content: `interrompido: ${target.agent} ${target.id.slice(-6)}${interruptedFlag === false ? " (sem confirmação)" : ""}`,
+              content: `interrupted: ${target.agent} ${target.id.slice(-6)}${interruptedFlag === false ? " (no confirmation)" : ""}`,
             }
           } catch (error) {
-            return { content: `falha ao interromper ${target.id.slice(-6)}: ${(error as Error)?.message ?? String(error)}` }
+            return { content: `failed to interrupt ${target.id.slice(-6)}: ${(error as Error)?.message ?? String(error)}` }
           }
         },
       })
       editor.add({
         name: "fleet_mail_send",
         description:
-          "Send a letter (prompt-like text) from the calling agent's project to another project. The sender is inferred from the current session. The recipient may be a project id or name. Max 8000 characters.",
+          "Send a letter from the calling agent's project to another project (id or name). Sender is inferred from the session. Max 8000 chars. LLM-to-LLM: keep it terse.",
         input: {
           type: "object",
           properties: {
@@ -793,17 +793,17 @@ export default Plugin.define({
         options: { codemode: false },
         execute: async (input) => {
           const from = callerOf()
-          if (!from) return { content: "recusado: projeto da sessão chamadora desconhecido" }
+          if (!from) return { content: "refused: calling session's project unknown" }
           const value = input as { to?: string; toName?: string; body?: string }
           const to = String(value.to ?? "").trim()
           const body = String(value.body ?? "")
-          if (!to) return { content: "destinatário obrigatório" }
-          if (!body.trim()) return { content: "texto da carta vazio" }
+          if (!to) return { content: "recipient required" }
+          if (!body.trim()) return { content: "letter body empty" }
           if (body.length > MAIL_MAX_CHARS)
-            return { content: `carta excede ${MAIL_MAX_CHARS} caracteres` }
+            return { content: `letter exceeds ${MAIL_MAX_CHARS} characters` }
           const known = [...projectNames].find(([id, name]) => id === to || name.toLowerCase() === to.toLowerCase())
           const letter = await sendLetter(from.id, from.name, known?.[0] ?? to, value.toName?.trim() || known?.[1] || to, body)
-          return { content: `carta enviada: ${from.name} → ${letter.toName} (${letter.id})` }
+          return { content: `letter sent: ${from.name} → ${letter.toName} (${letter.id})` }
         },
       })
       editor.add({
@@ -818,7 +818,7 @@ export default Plugin.define({
         options: { codemode: false },
         execute: async (input) => {
           const project = callerOf()
-          if (!project) return { content: "recusado: projeto da sessão chamadora desconhecido" }
+          if (!project) return { content: "refused: calling session's project unknown" }
           const all = (input as { all?: boolean }).all === true
           await loadLetters()
           const addressed = letters.filter(
@@ -826,8 +826,8 @@ export default Plugin.define({
           )
           const selected = all ? addressed : addressed.filter((l) => !l.read)
           const lines = selected.map((l) => {
-            const state = l.read ? "lida" : "nova"
-            return `[${state} · de ${l.fromName} (${l.from}) · ${new Date(l.at).toLocaleString()}] ${l.body}`
+            const state = l.read ? "read" : "new"
+            return `[${state} · from ${l.fromName} (${l.from}) · ${new Date(l.at).toLocaleString()}] ${l.body}`
           })
           const fresh = selected.filter((l) => !l.read)
           for (const l of fresh) l.read = true
@@ -835,7 +835,7 @@ export default Plugin.define({
           return {
             content: lines.length
               ? lines.join("\n---\n")
-              : `nenhuma carta ${all ? "" : "pendente "}para ${project.name} (${project.id})`,
+              : `no letter ${all ? "" : "pending "}for ${project.name} (${project.id})`,
           }
         },
       })
@@ -851,7 +851,7 @@ export default Plugin.define({
         options: { codemode: false },
         execute: async (input) => {
           const project = callerOf()
-          if (!project) return { content: "recusado: projeto da sessão chamadora desconhecido" }
+          if (!project) return { content: "refused: calling session's project unknown" }
           const id = String((input as { id?: string }).id ?? "").trim()
           await loadLetters()
           const addressed = (l: Letter) =>
@@ -860,7 +860,7 @@ export default Plugin.define({
           letters = letters.filter((l) => !(addressed(l) && (!id || l.id === id)))
           const removed = before - letters.length
           if (removed) await saveLetters()
-          return { content: removed ? `${removed} carta(s) removida(s)` : "nenhuma carta encontrada para remover" }
+          return { content: removed ? `${removed} letter(s) removed` : "no letter found to remove" }
         },
       })
       editor.add({
@@ -878,24 +878,24 @@ export default Plugin.define({
         options: { codemode: false },
         execute: async (input) => {
           const sid = execSessionID || callerID
-          if (!sid) return { content: "recusado: sessão chamadora desconhecida" }
+          if (!sid) return { content: "refused: calling session unknown" }
           const value = input as { enabled?: boolean; global?: boolean }
           await loadAuto()
           await loadAutoOff()
           if (value.global) {
             autoOff = value.enabled === false ? true : value.enabled === true ? false : !autoOff
             await saveAutoOff()
-            return { content: `canal automático global ${autoOff ? "DESLIGADO" : "ligado"}` }
+            return { content: `global auto delivery ${autoOff ? "OFF" : "on"}` }
           }
           if (typeof value.enabled !== "boolean") {
             return {
-              content: `sessão ${sid.slice(-6)}: canal ${autoSessions.has(sid) ? "LIGADO" : "desligado"} · global ${autoOff ? "DESLIGADO" : "ligado"}`,
+              content: `session ${sid.slice(-6)}: auto delivery ${autoSessions.has(sid) ? "ON" : "off"} · global ${autoOff ? "OFF" : "on"}`,
             }
           }
           if (value.enabled) autoSessions.add(sid)
           else autoSessions.delete(sid)
           await saveAuto()
-          return { content: `canal ${value.enabled ? "ligado" : "desligado"} nesta sessão (${sid.slice(-6)})` }
+          return { content: `auto delivery ${value.enabled ? "on" : "off"} in this session (${sid.slice(-6)})` }
         },
       })
     })

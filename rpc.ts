@@ -1,6 +1,6 @@
 import { Rpc } from "@opencode/plugin/rpc"
 
-/** Limite de caracteres por carta (~2k tokens). Aplicado no servidor, na tool e no GUI. */
+/** Max characters per letter (~2k tokens). Enforced on the server, in the tool and in the GUI. */
 export const MAIL_MAX_CHARS = 8_000
 
 const session = {

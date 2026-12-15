@@ -65,19 +65,19 @@ export default Plugin.define({
           <box flexDirection="column" gap={1} padding={1}>
             <text fg={context.theme.text.base}>FLEET LIVE — {clock(snap()?.updated ?? 0)}</text>
 
-            <text fg={context.theme.text.base}>AGENTES EM USO</text>
-            <Show when={(snap()?.agents.length ?? 0) > 0} fallback={<text>nenhum</text>}>
+            <text fg={context.theme.text.base}>AGENTS IN USE</text>
+            <Show when={(snap()?.agents.length ?? 0) > 0} fallback={<text>none</text>}>
               <For each={snap()?.agents ?? []}>
                 {(a) => (
                   <text fg={context.theme.text.base}>
-                    {a.id}  sessões: {a.sessions.map(short).join(", ")}
+                    {a.id}  sessions: {a.sessions.map(short).join(", ")}
                   </text>
                 )}
               </For>
             </Show>
 
-            <text fg={context.theme.text.base}>SESSÕES</text>
-            <Show when={(snap()?.sessions.length ?? 0) > 0} fallback={<text>nenhum</text>}>
+            <text fg={context.theme.text.base}>SESSIONS</text>
+            <Show when={(snap()?.sessions.length ?? 0) > 0} fallback={<text>none</text>}>
               <For each={snap()?.sessions ?? []}>
                 {(s) => (
                   <text fg={context.theme.text.base}>
@@ -87,11 +87,11 @@ export default Plugin.define({
               </For>
             </Show>
 
-            <text fg={context.theme.text.base}>SERVIDORES</text>
+            <text fg={context.theme.text.base}>SERVERS</text>
             <For each={snap()?.hosts ?? []}>
               {(h) => (
                 <text fg={context.theme.text.base}>
-                  {h.label} {h.ok ? "" : "[offline]"} {h.models.join(",") || "livre"}
+                  {h.label} {h.ok ? "" : "[offline]"} {h.models.join(",") || "free"}
                   {h.sessions.length ? " <- " + h.sessions.map(short).join(",") : ""}
                 </text>
               )}
@@ -99,18 +99,18 @@ export default Plugin.define({
 
             <text fg={context.theme.text.base}>TOKENS</text>
             <text fg={context.theme.text.base}>
-              geral  novo {snap()?.tokens.total.input ?? 0}  visivel {snap()?.tokens.total.output ?? 0}  raciocinio {snap()?.tokens.total.reasoning ?? 0}  cache-lido {snap()?.tokens.total.cacheRead ?? 0}
+              total  new {snap()?.tokens.total.input ?? 0}  visible {snap()?.tokens.total.output ?? 0}  reasoning {snap()?.tokens.total.reasoning ?? 0}  cache-read {snap()?.tokens.total.cacheRead ?? 0}
             </text>
             <For each={snap()?.tokens.projects ?? []}>
               {(p) => (
                 <text fg={context.theme.text.base}>
-                  {p.name}  novo {p.input}  visivel {p.output}  cache-lido {p.cacheRead}
+                  {p.name}  new {p.input}  visible {p.output}  cache-read {p.cacheRead}
                 </text>
               )}
             </For>
 
             <Show when={(snap()?.prefs.length ?? 0) > 0}>
-              <text fg={context.theme.text.base}>PREFERÊNCIAS</text>
+              <text fg={context.theme.text.base}>PREFERENCES</text>
               <For each={snap()?.prefs ?? []}>
                 {(p) => (
                   <text fg={context.theme.text.base}>

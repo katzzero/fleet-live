@@ -30,15 +30,15 @@ function HostCells(props: { hosts: Host[]; disabled?: string[]; onToggle?: (h: H
     <div class={`fl-hosts${props.wrap ? " fl-hosts-wrap" : ""}`}>
       <For each={shown()}>
         {(h) => (
-          <div class="fl-host" title={`${h.label} · ${h.provider} · ${h.models.length} modelo(s) · ${h.sessions.length} sessão(ões)${blocked(h) ? " · DESABILITADO" : ""}`}>
+          <div class="fl-host" title={`${h.label} · ${h.provider} · ${h.models.length} model(s) · ${h.sessions.length} session(s)${blocked(h) ? " · DISABLED" : ""}`}>
             <div class="fl-host-top">
               <span class="fl-label">{h.label}</span>
-              <span class={`fl-model ${state(h)}`}>{blocked(h) ? "desligado" : h.models.length ? shortModel(h.models[0]!) : h.ok ? "livre" : "offline"}</span>
+              <span class={`fl-model ${state(h)}`}>{blocked(h) ? "disabled" : h.models.length ? shortModel(h.models[0]!) : h.ok ? "free" : "offline"}</span>
               <Show when={props.onToggle !== undefined}>
                 <button
                   type="button"
                   class={`fl-toggle ${blocked(h) ? "fl-toggle-off" : "fl-toggle-on"}`}
-                  title={blocked(h) ? `Reativar ${h.label}` : `Desabilitar ${h.label}`}
+                  title={blocked(h) ? `Enable ${h.label}` : `Disable ${h.label}`}
                   onClick={(e) => {
                     e.stopPropagation()
                     props.onToggle?.(h)
@@ -48,14 +48,14 @@ function HostCells(props: { hosts: Host[]; disabled?: string[]; onToggle?: (h: H
                 </button>
               </Show>
             </div>
-            <span class={`fl-models ${state(h)}`} title={`${h.models.length} modelo(s) residente(s)`}>{h.models.length}</span>
+            <span class={`fl-models ${state(h)}`} title={`${h.models.length} resident model(s)`}>{h.models.length}</span>
           </div>
         )}
       </For>
       <Show when={extra() > 0}>
         <span
           class="fl-more"
-          title={props.hosts.slice(props.limit).map((h) => `${h.label}: ${h.models.length} modelo(s)`).join(" · ")}
+          title={props.hosts.slice(props.limit).map((h) => `${h.label}: ${h.models.length} model(s)`).join(" · ")}
         >
           +{extra()}
         </span>
@@ -66,14 +66,14 @@ function HostCells(props: { hosts: Host[]; disabled?: string[]; onToggle?: (h: H
 
 function AgentRows(props: { agents: Agent[] }) {
   return (
-    <Show when={props.agents.length} fallback={<div class="fl-empty">nenhum agente ativo</div>}>
+    <Show when={props.agents.length} fallback={<div class="fl-empty">no active agent</div>}>
       <For each={props.agents}>
         {(a) => (
           <div class="fl-agent">
             <span class="fl-name" title={a.id}>
               {a.id}
             </span>
-            <span class="fl-meta">{a.sessions.length} sess{String(a.sessions.length) === "1" ? "" : "ões"}</span>
+            <span class="fl-meta">{a.sessions.length} session{String(a.sessions.length) === "1" ? "" : "s"}</span>
           </div>
         )}
       </For>
@@ -96,19 +96,19 @@ function TokenView(props: { tokens: Tokens }) {
       when={t().projects.length}
       fallback={
         <div class="fl-empty">
-          novo {compact(t().total.input)} · visível {compact(t().total.output)} · raciocínio {compact(t().total.reasoning)} · cache lido {compact(t().total.cacheRead)}
+          new {compact(t().total.input)} · visible {compact(t().total.output)} · reasoning {compact(t().total.reasoning)} · cache-read {compact(t().total.cacheRead)}
         </div>
       }
     >
       <div class="fl-tok-total">
-        <span>geral</span>
+        <span>total</span>
         <span class="fl-meta">
-          novo {compact(t().total.input)} · visível {compact(t().total.output)} · raciocínio {compact(t().total.reasoning)} · cache lido {compact(t().total.cacheRead)}
+          new {compact(t().total.input)} · visible {compact(t().total.output)} · reasoning {compact(t().total.reasoning)} · cache-read {compact(t().total.cacheRead)}
         </span>
       </div>
       <For each={t().projects}>
         {(p) => (
-          <div class="fl-tok-row" title={`${p.id} · novo ${p.input.toLocaleString()} · visível ${p.output.toLocaleString()} · raciocínio ${p.reasoning.toLocaleString()} · cache lido ${p.cacheRead.toLocaleString()}`}>
+          <div class="fl-tok-row" title={`${p.id} · new ${p.input.toLocaleString()} · visible ${p.output.toLocaleString()} · reasoning ${p.reasoning.toLocaleString()} · cache-read ${p.cacheRead.toLocaleString()}`}>
             <div class="fl-tok-line">
               <span class="fl-tok-name">{p.name}</span>
               <span class="fl-meta">{compact(p.input + p.output)}</span>
@@ -125,7 +125,7 @@ function TokenView(props: { tokens: Tokens }) {
 
 function PrefRows(props: { prefs: Snapshot["prefs"] }) {
   return (
-    <Show when={props.prefs.length} fallback={<div class="fl-empty">nenhuma preferência declarada</div>}>
+    <Show when={props.prefs.length} fallback={<div class="fl-empty">no preference declared</div>}>
       <For each={props.prefs}>
         {(p) => (
           <div class="fl-pref">
@@ -152,13 +152,13 @@ function MailView(props: {
   return (
     <div class="fl-section">
       <div class="fl-heading">
-        <span>correio pendente</span>
+        <span>pending mail</span>
         <span class="fl-mail-head-right">
           <Show when={props.myPending > 0}>
             <button
               type="button"
               class="fl-mail-read"
-              title={`Injetar ${props.myPending} carta(s) pendente(s) nesta sessão, em ordem de recebimento`}
+              title={`Inject ${props.myPending} pending letter(s) into this session, in order of receipt`}
               onClick={props.onReadAll}
             >
               ✉ read {props.myPending}
@@ -167,7 +167,7 @@ function MailView(props: {
           <button
             type="button"
             class={`fl-mail-toggle${props.autoOn ? " fl-mail-toggle-on" : ""}`}
-            title={props.autoOn ? "Entrega automática ligada nesta sessão — clique para desligar" : "Desligada — cartas ficam pendentes; clique para ligar"}
+            title={props.autoOn ? "Auto delivery on in this session — click to turn off" : "Off — letters stay pending; click to turn on"}
             onClick={props.onToggleAuto}
           >
             auto {props.autoOn ? "on" : "off"}
@@ -175,7 +175,7 @@ function MailView(props: {
           <span class="fl-meta">{pending().length}</span>
         </span>
       </div>
-      <Show when={pending().length} fallback={<div class="fl-empty">nenhuma carta pendente</div>}>
+      <Show when={pending().length} fallback={<div class="fl-empty">no pending letter</div>}>
         <div class="fl-mail-list">
           <For each={pending()}>
             {(l) => (
@@ -202,15 +202,15 @@ function MailView(props: {
 function MailTab(props: { snap: () => Snapshot | undefined; id: () => string }) {
   const letter = () => props.snap()?.letters.find((l) => l.id === props.id())
   return (
-    <Show when={letter()} fallback={<div class="fl-empty">carta não encontrada</div>}>
+    <Show when={letter()} fallback={<div class="fl-empty">letter not found</div>}>
       {(l) => (
         <div class="fl-mail-doc">
           <div class="fl-mail-doc-head">
             <span class="fl-mail-route">
-              <span class="fl-meta">de</span> <span class="fl-mail-name">{l().fromName}</span>{" "}
+              <span class="fl-meta">from</span> <span class="fl-mail-name">{l().fromName}</span>{" "}
               <span class="fl-meta">({l().from})</span>
               <span class="fl-mail-arrow">→</span>
-              <span class="fl-meta">para</span> <span class="fl-mail-name">{l().toName}</span>{" "}
+              <span class="fl-meta">to</span> <span class="fl-mail-name">{l().toName}</span>{" "}
               <span class="fl-meta">({l().to})</span>
             </span>
             <span class="fl-meta">{new Date(l().at).toLocaleString()}</span>
@@ -242,9 +242,9 @@ function FleetView(props: {
 
       <div class="fl-section">
         <div class="fl-heading">
-          <span>servidores</span>
+          <span>servers</span>
           <span class="fl-meta">
-            {active()}/{s()?.hosts.length ?? 0} com modelo{(s()?.disabled.length ?? 0) ? ` · ${s()!.disabled.length} desligados` : ""}
+            {active()}/{s()?.hosts.length ?? 0} with model{(s()?.disabled.length ?? 0) ? ` · ${s()!.disabled.length} disabled` : ""}
           </span>
         </div>
         <HostCells hosts={s()?.hosts ?? []} disabled={s()?.disabled ?? []} onToggle={props.onToggle} wrap />
@@ -252,7 +252,7 @@ function FleetView(props: {
 
       <div class="fl-section">
         <div class="fl-heading">
-          <span>agentes em sessão</span>
+          <span>agents in session</span>
           <span class="fl-meta">{s()?.agents.length ?? 0}</span>
         </div>
         <AgentRows agents={s()?.agents ?? []} />
@@ -269,7 +269,7 @@ function FleetView(props: {
 
       <div class="fl-section">
         <div class="fl-heading">
-          <span>tokens por projeto</span>
+          <span>tokens by project</span>
           <span class="fl-meta">{s()?.tokens.projects.length ?? 0}</span>
         </div>
         <TokenView tokens={s()?.tokens ?? { total: { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }, projects: [] }} />
@@ -277,13 +277,13 @@ function FleetView(props: {
 
       <div class="fl-section">
         <div class="fl-heading">
-          <span>preferências de projeto</span>
+          <span>project preferences</span>
           <span class="fl-meta">{s()?.prefs.length ?? 0}</span>
         </div>
         <PrefRows prefs={s()?.prefs ?? []} />
       </div>
 
-      <div class="fl-hint">atualização automática a cada 3 s · origem: /api/ps + sessões locais · correio: storage do plugin</div>
+      <div class="fl-hint">auto-refresh every 3 s · source: /api/ps + local sessions · mail: plugin storage</div>
     </div>
   )
 }
@@ -374,12 +374,12 @@ export default Plugin.define({
             </span>
           </Show>
           <Show when={snap()?.tokens}>
-            <span class="fl-tokbar" title="tokens: novo (não-cacheado) + visível — cache lido não incluído">
+            <span class="fl-tokbar" title="tokens: new (non-cached) + visible — cache-read excluded">
               {compact(snap()!.tokens.total.input + snap()!.tokens.total.output)}
             </span>
           </Show>
           <Show when={pendingCount() > 0}>
-            <span class="fl-mailbar" title="cartas pendentes entre projetos">✉ {pendingCount()}</span>
+            <span class="fl-mailbar" title="pending letters between projects">✉ {pendingCount()}</span>
           </Show>
           <span class="fl-meta">{snap()?.agents.length ?? 0} ag</span>
           <span class="fl-clock">{clock(snap()?.updated ?? 0)}</span>
@@ -389,9 +389,9 @@ export default Plugin.define({
 
     ctx.add(Command, {
       id: "open",
-      title: "Frota: status ao vivo",
-      description: "Agentes em sessão e modelos residentes nos servidores configurados",
-      keywords: "fleet agentes servidores modelos",
+      title: "Fleet: live status",
+      description: "Agents in session and resident models on configured servers",
+      keywords: "fleet agents servers models",
       section: "general",
       slash: { name: "frota" },
       run: open,
@@ -434,7 +434,7 @@ export default Plugin.define({
           .filter((id) => id.startsWith("mail:"))
           .map((id) => {
             const letter = snap()?.letters.find((l) => l.id === id.slice(5))
-            return { id, title: letter ? `${letter.fromName} → ${letter.toName}` : "carta", closable: "hover" as const }
+            return { id, title: letter ? `${letter.fromName} → ${letter.toName}` : "letter", closable: "hover" as const }
           }),
       render: (props) => <MailTab snap={snap} id={() => props.tab.id.slice(5)} />,
     })
