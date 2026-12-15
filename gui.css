@@ -368,3 +368,46 @@
   overflow-wrap: anywhere;
   line-height: 1.5;
 }
+
+.fl-mail-head-right {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.fl-mail-toggle {
+  padding: 0 5px;
+  font: inherit;
+  font-size: 10px;
+  line-height: 15px;
+  color: var(--muted, #888);
+  border: 1px solid var(--border, #333);
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.fl-mail-toggle-on {
+  color: var(--accent, #6c8cff);
+  border-color: var(--accent, #6c8cff);
+}
+
+.fl-mail-read {
+  padding: 0 5px;
+  font: inherit;
+  font-size: 10px;
+  line-height: 15px;
+  color: #d7ba7d;
+  border: 1px solid #d7ba7d;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.fl-mail-read:hover {
+  background: color-mix(in srgb, #d7ba7d 15%, transparent);
+}

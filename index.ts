@@ -19,6 +19,8 @@ type Counts = { input: number; output: number; reasoning: number; cacheRead: num
 const PREFS_KEY = "prefs"
 const DISABLED_KEY = "disabled"
 const LETTERS_KEY = "letters"
+const AUTO_KEY = "mailAuto"
+const AUTO_OFF_KEY = "mailAutoOff"
 const zeroCounts = (): Counts => ({ input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 })
 function addTokens(into: Counts, t: any) {
   into.input += Number(t?.input ?? 0)
@@ -131,6 +133,9 @@ export default Plugin.define({
     }
     // Correio entre projetos: mesma storage compartilhada das prefs.
     let letters: Letter[] = []
+    const autoSessions = new Set<string>()
+    let autoOff = false
+    let execSessionID = ""
     async function loadLetters() {
       try {
         const saved = ((await storage.get(LETTERS_KEY)) ?? []) as Letter[]
@@ -142,6 +147,29 @@ export default Plugin.define({
         await storage.set(LETTERS_KEY, letters)
       } catch {}
     }
+    async function loadAuto() {
+      try {
+        const saved = ((await storage.get(AUTO_KEY)) ?? []) as string[]
+        autoSessions.clear()
+        for (const id of saved) autoSessions.add(String(id))
+      } catch {}
+    }
+    async function saveAuto() {
+      try {
+        await storage.set(AUTO_KEY, [...autoSessions])
+      } catch {}
+    }
+    async function loadAutoOff() {
+      try {
+        autoOff = (await storage.get(AUTO_OFF_KEY)) === true
+      } catch {}
+    }
+    async function saveAutoOff() {
+      try {
+        await storage.set(AUTO_OFF_KEY, autoOff)
+      } catch {}
+    }
+    const callerOf = () => sessionProjects.get(execSessionID || callerID) ?? callerProject
     async function sendLetter(from: string, fromName: string, to: string, toName: string, body: string) {
       const letter: Letter = {
         id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
@@ -156,7 +184,74 @@ export default Plugin.define({
       await loadLetters()
       letters.push(letter)
       await saveLetters()
+      // Fire-and-forget: nunca await de prompt dentro da tool (risco de deadlock).
+      void injectAuto(letter.id)
       return letter
+    }
+
+    // Entrega automática: evento sintético na sessão aberta do projeto destinatário.
+    // Só acontece se aquela sessão tiver o toggle ligado; senão a carta fica pendente.
+    async function deliverToSession(letter: Letter, sessionID: string): Promise<boolean> {
+      try {
+        const text = `✉ Carta de ${letter.fromName} (${letter.from}) → ${letter.toName} (${letter.to}):\n${letter.body}\n\nSe quiser responder, use fleet_mail_send.`
+        const synthetic = (
+          ctx.session as unknown as { synthetic: (args: Record<string, unknown>) => Promise<unknown> }
+        ).synthetic.bind(ctx.session)
+        let ok = false
+        for (const args of [
+          {
+            sessionID,
+            text,
+            description: `Carta de ${letter.fromName}`,
+            metadata: { fleetMail: letter.id },
+            delivery: "queue",
+          },
+          { sessionID, text, delivery: "queue" },
+        ]) {
+          try {
+            await synthetic(args)
+            ok = true
+            break
+          } catch {}
+        }
+        if (!ok) return false
+        await loadLetters()
+        const saved = letters.find((l) => l.id === letter.id)
+        if (saved) {
+          saved.delivered = [...(saved.delivered ?? []), { at: Date.now(), sessionID }]
+          saved.read = true
+          await saveLetters()
+        }
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    async function injectAuto(letterID: string) {
+      try {
+        await loadAuto()
+        await loadAutoOff()
+        if (autoOff) return
+        const letter = letters.find((l) => l.id === letterID)
+        if (!letter) return
+        const targets = allSessions
+          .filter(
+            (s) =>
+              autoSessions.has(s.id) &&
+              !s.parent &&
+              s.project &&
+              s.id !== (execSessionID || callerID) &&
+              (s.project === letter.to || projectNames.get(s.project)?.toLowerCase() === letter.toName.toLowerCase()),
+          )
+          .sort((a, b) => b.updated - a.updated)
+        const target = targets[0]
+        if (!target) return
+        if ((letter.delivered ?? []).some((d) => d.sessionID === target.id)) return
+        await deliverToSession(letter, target.id)
+      } catch {
+        // falha na entrega não apaga a carta: ela segue pendente
+      }
     }
     const projectNames = new Map<string, string>()
     const rememberProject = (id: unknown, location: unknown) => {
@@ -194,7 +289,7 @@ export default Plugin.define({
     let callerID = ""
     let callerProject: { id: string; name: string } | undefined
     const sessionProjects = new Map<string, { id: string; name: string }>()
-    let allSessions: { id: string; parent: string }[] = []
+    let allSessions: { id: string; parent: string; project: string; updated: number }[] = []
     let snap: Snapshot = {
       updated: 0,
       agents: [],
@@ -204,6 +299,7 @@ export default Plugin.define({
       disabled: [],
       tokens: { total: zeroCounts(), projects: [] },
       letters: [],
+      auto: [],
     }
     let fleetReg: Awaited<ReturnType<typeof ctx.rpc.register<typeof Fleet>>> | undefined
     let providerReg: { dispose: () => Promise<void> } | undefined
@@ -343,7 +439,12 @@ export default Plugin.define({
 
       const now = Date.now()
       const listed = rows(await ctx.session.list({ limit: 100 }))
-      allSessions = listed.map((s: any) => ({ id: String(s.id), parent: String(s.parentID ?? "") }))
+      allSessions = listed.map((s: any) => ({
+        id: String(s.id),
+        parent: String(s.parentID ?? ""),
+        project: String(s?.projectID ?? ""),
+        updated: Number(s?.time?.updated ?? s?.time?.idle ?? 0),
+      }))
       const sessions = listed
         .filter((s: any) => s?.time?.busy && s.time.busy >= (s.time.idle ?? 0))
         .map((s: any) => ({
@@ -374,6 +475,16 @@ export default Plugin.define({
         sessionProjects.set(String(s.id), { id: pid, name: projectNames.get(pid) ?? pid.slice(0, 8) })
       }
       await loadLetters()
+      await loadAuto()
+      const liveIDs = new Set(allSessions.map((s) => s.id))
+      let autoChanged = false
+      for (const id of autoSessions) {
+        if (!liveIDs.has(id)) {
+          autoSessions.delete(id)
+          autoChanged = true
+        }
+      }
+      if (autoChanged) await saveAuto()
       snap = {
         updated: now,
         agents: [...agents].map(([id, ids]) => ({ id, sessions: ids })),
@@ -389,6 +500,7 @@ export default Plugin.define({
         disabled: [...disabled],
         tokens,
         letters: [...letters].sort((a, b) => b.at - a.at),
+        auto: [...autoSessions],
       }
 
       if (fleetReg) void fleetReg.events.emit("updated", { updated: now })
@@ -397,11 +509,14 @@ export default Plugin.define({
     await loadPrefs()
     await loadDisabled()
     await loadLetters()
+    await loadAuto()
+    await loadAutoOff()
     providerReg = await ctx.provider.transform((editor) => {
       for (const provider of disabled) editor.remove(provider)
     })
     hookRegDisabled = await ctx.tool.hook("execute.before", (event) => {
-      const e = event as { tool?: string; input?: Record<string, unknown> }
+      const e = event as { tool?: string; input?: Record<string, unknown>; sessionID?: string }
+      execSessionID = String(e.sessionID ?? "")
       const name = String(e.tool ?? "").toLowerCase()
       if (name !== "task" && name !== "subagent" && !name.endsWith("/task") && !name.endsWith("/subagent")) return
       const input = (e.input ?? {}) as Record<string, unknown>
@@ -427,12 +542,47 @@ export default Plugin.define({
         await loadPrefs()
         await loadDisabled()
         await loadLetters()
+        await loadAuto()
         return {
           ...snap,
           prefs: activePrefs(Date.now()),
           disabled: [...disabled],
           letters: [...letters].sort((a, b) => b.at - a.at),
+          auto: [...autoSessions],
         }
+      },
+      mailAuto: async (input) => {
+        const value = input as { sessionID?: string; enabled?: boolean }
+        const sid = String(value.sessionID ?? "").trim()
+        if (!sid || !allSessions.some((s) => s.id === sid)) return { ok: false, enabled: false }
+        await loadAuto()
+        if (typeof value.enabled === "boolean") {
+          if (value.enabled) autoSessions.add(sid)
+          else autoSessions.delete(sid)
+          await saveAuto()
+        }
+        return { ok: true, enabled: autoSessions.has(sid) }
+      },
+      mailDeliver: async (input) => {
+        const value = input as { sessionID?: string }
+        const sid = String(value.sessionID ?? "").trim()
+        const s = allSessions.find((x) => x.id === sid)
+        if (!sid || !s?.project) return { ok: false, count: 0 }
+        const name = projectNames.get(s.project) ?? s.project.slice(0, 8)
+        await loadLetters()
+        const pending = letters
+          .filter(
+            (l) =>
+              !l.read &&
+              (l.to === s.project || l.toName.toLowerCase() === name.toLowerCase()) &&
+              !(l.delivered ?? []).some((d) => d.sessionID === sid),
+          )
+          .sort((a, b) => a.at - b.at)
+        let count = 0
+        for (const letter of pending) {
+          if (await deliverToSession(letter, sid)) count++
+        }
+        return { ok: true, count }
       },
       setServer: async (input) => {
         const value = input as { server?: string; enabled?: boolean }
@@ -642,7 +792,7 @@ export default Plugin.define({
         },
         options: { codemode: false },
         execute: async (input) => {
-          const from = callerProject ?? sessionProjects.get(callerID)
+          const from = callerOf()
           if (!from) return { content: "recusado: projeto da sessão chamadora desconhecido" }
           const value = input as { to?: string; toName?: string; body?: string }
           const to = String(value.to ?? "").trim()
@@ -667,7 +817,7 @@ export default Plugin.define({
         },
         options: { codemode: false },
         execute: async (input) => {
-          const project = callerProject ?? sessionProjects.get(callerID)
+          const project = callerOf()
           if (!project) return { content: "recusado: projeto da sessão chamadora desconhecido" }
           const all = (input as { all?: boolean }).all === true
           await loadLetters()
@@ -700,7 +850,7 @@ export default Plugin.define({
         },
         options: { codemode: false },
         execute: async (input) => {
-          const project = callerProject ?? sessionProjects.get(callerID)
+          const project = callerOf()
           if (!project) return { content: "recusado: projeto da sessão chamadora desconhecido" }
           const id = String((input as { id?: string }).id ?? "").trim()
           await loadLetters()
@@ -711,6 +861,41 @@ export default Plugin.define({
           const removed = before - letters.length
           if (removed) await saveLetters()
           return { content: removed ? `${removed} carta(s) removida(s)` : "nenhuma carta encontrada para remover" }
+        },
+      })
+      editor.add({
+        name: "fleet_mail_auto",
+        description:
+          "Turn automatic mail delivery on or off in the calling session. Only the caller's own session is affected. Pass global: true for a global kill switch. Omit enabled to report status. Default is off: without the toggle, letters stay pending and must be read with fleet_mail_read.",
+        input: {
+          type: "object",
+          properties: {
+            enabled: { type: "boolean", description: "true to enable, false to disable" },
+            global: { type: "boolean", description: "Apply to the global kill switch instead of this session" },
+          },
+          additionalProperties: false,
+        },
+        options: { codemode: false },
+        execute: async (input) => {
+          const sid = execSessionID || callerID
+          if (!sid) return { content: "recusado: sessão chamadora desconhecida" }
+          const value = input as { enabled?: boolean; global?: boolean }
+          await loadAuto()
+          await loadAutoOff()
+          if (value.global) {
+            autoOff = value.enabled === false ? true : value.enabled === true ? false : !autoOff
+            await saveAutoOff()
+            return { content: `canal automático global ${autoOff ? "DESLIGADO" : "ligado"}` }
+          }
+          if (typeof value.enabled !== "boolean") {
+            return {
+              content: `sessão ${sid.slice(-6)}: canal ${autoSessions.has(sid) ? "LIGADO" : "desligado"} · global ${autoOff ? "DESLIGADO" : "ligado"}`,
+            }
+          }
+          if (value.enabled) autoSessions.add(sid)
+          else autoSessions.delete(sid)
+          await saveAuto()
+          return { content: `canal ${value.enabled ? "ligado" : "desligado"} nesta sessão (${sid.slice(-6)})` }
         },
       })
     })

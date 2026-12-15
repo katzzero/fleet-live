@@ -140,13 +140,40 @@ function PrefRows(props: { prefs: Snapshot["prefs"] }) {
   )
 }
 
-function MailView(props: { letters: Letter[]; onOpen: (id: string) => void }) {
+function MailView(props: {
+  letters: Letter[]
+  autoOn: boolean
+  onToggleAuto: () => void
+  myPending: number
+  onReadAll: () => void
+  onOpen: (id: string) => void
+}) {
   const pending = () => props.letters.filter((l) => !l.read)
   return (
     <div class="fl-section">
       <div class="fl-heading">
         <span>correio pendente</span>
-        <span class="fl-meta">{pending().length}</span>
+        <span class="fl-mail-head-right">
+          <Show when={props.myPending > 0}>
+            <button
+              type="button"
+              class="fl-mail-read"
+              title={`Injetar ${props.myPending} carta(s) pendente(s) nesta sessão, em ordem de recebimento`}
+              onClick={props.onReadAll}
+            >
+              ✉ read {props.myPending}
+            </button>
+          </Show>
+          <button
+            type="button"
+            class={`fl-mail-toggle${props.autoOn ? " fl-mail-toggle-on" : ""}`}
+            title={props.autoOn ? "Entrega automática ligada nesta sessão — clique para desligar" : "Desligada — cartas ficam pendentes; clique para ligar"}
+            onClick={props.onToggleAuto}
+          >
+            auto {props.autoOn ? "on" : "off"}
+          </button>
+          <span class="fl-meta">{pending().length}</span>
+        </span>
       </div>
       <Show when={pending().length} fallback={<div class="fl-empty">nenhuma carta pendente</div>}>
         <div class="fl-mail-list">
@@ -199,6 +226,10 @@ function FleetView(props: {
   snap: () => Snapshot | undefined
   onToggle: (h: Host) => void
   onOpenMail: (id: string) => void
+  autoOn: boolean
+  onToggleAuto: () => void
+  myPending: number
+  onReadAll: () => void
 }) {
   const s = () => props.snap()
   const active = () => s()?.hosts.filter((h) => h.ok && h.models.length).length ?? 0
@@ -227,7 +258,14 @@ function FleetView(props: {
         <AgentRows agents={s()?.agents ?? []} />
       </div>
 
-      <MailView letters={s()?.letters ?? []} onOpen={props.onOpenMail} />
+      <MailView
+        letters={s()?.letters ?? []}
+        autoOn={props.autoOn}
+        onToggleAuto={props.onToggleAuto}
+        myPending={props.myPending}
+        onReadAll={props.onReadAll}
+        onOpen={props.onOpenMail}
+      />
 
       <div class="fl-section">
         <div class="fl-heading">
@@ -283,6 +321,36 @@ export default Plugin.define({
     }
 
     const pendingCount = () => (snap()?.letters ?? []).filter((l) => !l.read).length
+    const autoSession = () => ctx.sessions.current()?.id ?? ""
+    const autoOn = () => {
+      const id = autoSession()
+      return !!id && (snap()?.auto.includes(id) ?? false)
+    }
+    const toggleAuto = async () => {
+      const id = autoSession()
+      if (!id) return
+      try {
+        await rpc.mailAuto({ sessionID: id, enabled: !autoOn() })
+        await refresh()
+      } catch {}
+    }
+    const myPending = () => {
+      const p = ctx.sessions.current()?.project
+      if (!p) return 0
+      const id = String(p.id)
+      const name = String(p.name ?? "")
+      return (snap()?.letters ?? []).filter(
+        (l) => !l.read && (l.to === id || l.toName.toLowerCase() === name.toLowerCase()),
+      ).length
+    }
+    const readAll = async () => {
+      const id = autoSession()
+      if (!id) return
+      try {
+        await rpc.mailDeliver({ sessionID: id })
+        await refresh()
+      } catch {}
+    }
     const openMail = (id: string) => {
       const session = ctx.sessions.current() ?? ctx.sessions.list()[0]
       if (!session) return
@@ -344,7 +412,17 @@ export default Plugin.define({
               },
             ]
           : [],
-      render: () => <FleetView snap={snap} onToggle={toggle} onOpenMail={openMail} />,
+      render: () => (
+        <FleetView
+          snap={snap}
+          onToggle={toggle}
+          onOpenMail={openMail}
+          autoOn={autoOn()}
+          onToggleAuto={() => void toggleAuto()}
+          myPending={myPending()}
+          onReadAll={() => void readAll()}
+        />
+      ),
     })
 
     ctx.add(Panel, {

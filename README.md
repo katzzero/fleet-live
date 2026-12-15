@@ -1,6 +1,6 @@
 # fleet-live
 
-A live fleet-status plugin for [OpenCode](https://opencode.ai). It gives the agent a real-time view of which sessions are running and which models are resident on each configured host, across a multi-machine setup. Ships as one package with four faces: a server plugin, an injectable context block, a terminal UI, a desktop GUI, and an RPC contract shared by all of them.
+A live fleet-status plugin for [OpenCode](https://opencode.ai). It gives the agent a real-time view of which sessions are running and which models are resident on each configured host, across a multi-machine setup. Ships as one package with five faces: a server plugin, an injectable context block, a terminal UI, a desktop GUI, and an RPC contract shared by all of them.
 
 The core idea: an orchestrator should choose *where* to delegate based on what is actually free right now, not on a stale static config. `fleet-live` samples each host's `/api/ps` and the local session list every couple of seconds and surfaces the result to the model, the terminal, and the desktop.
 
@@ -14,8 +14,9 @@ The core idea: an orchestrator should choose *where* to delegate based on what i
 - **`fleet_interrupt`** — interrupt a stuck or superseded run by session ID or agent name. Restricted to sessions descended from the caller, so an agent can never kill work started by someone else.
 - **Desktop GUI** — a compact bottom bar (`FROTA`) with a token pill, a side panel with per-project token bars, and a `/frota` command.
 - **Terminal UI** — a footer indicator, a `fleet-status` slash command, and a panel with token totals.
-- **RPC** — a shared `Fleet` contract (`snapshot`, `agentConfig`, `setServer`, `updated` event) consumed by both UIs.
-- **Inter-project mail** — agents exchange letters with `fleet_mail_send` / `fleet_mail_read`. Sender is inferred from the calling session's project (id + name); recipient is a project id or name. Nothing is injected into the prompt: the recipient must call `fleet_mail_read`. Only that tool marks a letter as read — opening it in the GUI is passive. Max 8000 characters per letter; history stays in plugin storage.
+- **RPC** — a shared `Fleet` contract (`snapshot`, `agentConfig`, `setServer`, `mailAuto`, `mailDeliver`, `updated` event) consumed by both UIs.
+- **Inter-project mail** — agents exchange letters with `fleet_mail_send` / `fleet_mail_read` / `fleet_mail_clear`. Sender is inferred from the calling session's project (id + name); recipient is a project id or name. By default letters stay pending and the recipient calls `fleet_mail_read`; opening them in the GUI is passive. Max 8000 characters per letter; history stays in plugin storage.
+- **Opt-in auto delivery** — with `fleet_mail_auto` (or the `auto on/off` button in the panel) a session can receive letters automatically as a **synthetic event** (`session.synthetic`, `delivery: "queue"`) in the already-open session — no new session, no user shuttling between projects. Off by default. Delivery is idempotent per letter/session, marks the letter read only on success, and has a global kill switch (`fleet_mail_auto { global: true, enabled: false }`).
 
 Preferences are in-memory: they expire on their own and are wiped on restart. Letters persist in plugin storage. Nothing is written to config.
 
@@ -56,6 +57,7 @@ Restart OpenCode after changing the plugin list or its `options`.
 | `fleet_mail_send { to, body, toName? }` | Send a letter from the calling agent's project to another project (id or name). Max 8000 chars. |
 | `fleet_mail_read { all? }` | Read letters addressed to the calling agent's project. Default: unread only, marking them read; `all: true` shows the full history. |
 | `fleet_mail_clear { id? }` | Delete letters addressed to the calling agent's project. Omit `id` to clear all of them. |
+| `fleet_mail_auto { enabled?, global? }` | Turn automatic delivery on/off in the calling session only. `global: true` is a kill switch for all sessions. Omit `enabled` to report. Off by default. |
 
 `fleet_interrupt` fails closed: if the calling session cannot be identified, or the target was created by another session, it refuses. This prevents an agent from cancelling work it did not start.
 
@@ -65,7 +67,7 @@ Restart OpenCode after changing the plugin list or its `options`.
 
 ## UI
 
-- **Desktop** — a `FROTA` bar pinned to the bottom of the window; click it (or run `/frota`) to open the side panel. The panel shows every configured host with an `on/off` toggle; the bar shows the first six plus a `+N` counter. Each model name and size is derived from its tag, so no per-model table needs updating. The panel also lists pending letters as `sender → recipient`; clicking one marks it read and opens its text in a new side tab. An `✉` pill in the bar shows the pending count. Sending is done by agents via `fleet_mail_send`, not in the GUI.
+- **Desktop** — a `FROTA` bar pinned to the bottom of the window; click it (or run `/frota`) to open the side panel. The panel shows every configured host with an `on/off` toggle; the bar shows the first six plus a `+N` counter. Each model name and size is derived from its tag, so no per-model table needs updating. The panel also lists pending letters as `sender → recipient`; clicking one opens its text in a new side tab without marking it read. An `✉` pill in the bar shows the pending count. Next to the `auto on/off` toggle, a yellow `✉ read N` button appears only when this session's project has pending letters: clicking it injects all of them, oldest first, as synthetic events into the open session. Sending is done by agents via `fleet_mail_send`, not in the GUI.
 - **Terminal** — a `LIVE …` footer indicator plus a `fleet-status` slash command and panel.
 
 Both UIs poll the RPC snapshot on an interval and also refresh on the `updated` event pushed by the server.
@@ -74,7 +76,7 @@ Both UIs poll the RPC snapshot on an interval and also refresh on the `updated` 
 
 ```
 index.ts          server plugin: host/session sampling, tools, context hook
-rpc.ts            Fleet RPC contract (snapshot, agentConfig, setServer, updated)
+rpc.ts            Fleet RPC contract (snapshot, agentConfig, setServer, mailAuto, mailDeliver, updated)
 gui.tsx/gui.css   desktop GUI (Solid + @opencode/plugin/gui)
 tui.tsx           terminal UI (Solid + @opencode/plugin/tui)
 vite.config.ts    build preset; emits dist/gui-experimental.cjs
@@ -86,13 +88,13 @@ The server reads the OpenCode config to resolve per-agent model references (both
 
 ```sh
 npm install
-npm run build     # rebuilds dist/gui-experimental.cjs
-npm run typecheck
+npm run build   # rebuilds dist/gui-experimental.cjs
+npm run check   # typecheck of index.ts, rpc.ts, gui.tsx (tui.tsx has pre-existing JSX type errors)
 ```
 
 ## Notes
 
-- The plugin reads local OpenCode config and queries each configured host over HTTP; it never writes outside its own memory.
+- The plugin reads local OpenCode config and queries each configured host over HTTP; the only writes are to its own plugin storage (preferences, disabled servers, letters and auto toggles). See `WORKFLOW.md` for the safe staging → check → promote process.
 - Host reachability is sampled with a short timeout; an unreachable host is shown as `offline` rather than raising.
 - Requires OpenCode 2.3.2 or compatible for the GUI/TUI plugin APIs.
 

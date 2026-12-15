@@ -101,6 +101,15 @@ const letter = {
     body: { type: "string" },
     at: { type: "number" },
     read: { type: "boolean" },
+    delivered: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { at: { type: "number" }, sessionID: { type: "string" } },
+        required: ["at", "sessionID"],
+        additionalProperties: false,
+      },
+    },
   },
   required: ["id", "from", "fromName", "to", "toName", "body", "at", "read"],
   additionalProperties: false,
@@ -148,8 +157,46 @@ export const Fleet = Rpc.define({
           disabled: { type: "array", items: { type: "string" } },
           tokens: tokens,
           letters: { type: "array", items: letter },
+          auto: { type: "array", items: { type: "string" } },
         },
-        required: ["updated", "agents", "hosts", "sessions", "prefs", "disabled", "tokens", "letters"],
+        required: ["updated", "agents", "hosts", "sessions", "prefs", "disabled", "tokens", "letters", "auto"],
+        additionalProperties: false,
+      },
+    },
+    mailAuto: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" },
+          enabled: { type: "boolean" },
+        },
+        required: ["sessionID"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+          enabled: { type: "boolean" },
+        },
+        required: ["ok", "enabled"],
+        additionalProperties: false,
+      },
+    },
+    mailDeliver: {
+      input: {
+        type: "object",
+        properties: { sessionID: { type: "string" } },
+        required: ["sessionID"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+          count: { type: "number" },
+        },
+        required: ["ok", "count"],
         additionalProperties: false,
       },
     },
@@ -196,6 +243,7 @@ export type Letter = {
   body: string
   at: number
   read: boolean
+  delivered?: { at: number; sessionID: string }[]
 }
 
 export type Snapshot = {
@@ -218,6 +266,7 @@ export type Snapshot = {
     }[]
   }
   letters: Letter[]
+  auto: string[]
 }
 
 
