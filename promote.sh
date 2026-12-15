@@ -1,6 +1,6 @@
 #!/bin/bash
-# Promoção atômica: valida no staging, faz backup do vivo e copia.
-# NÃO é executado automaticamente. Só rode quando o usuário pedir.
+# Atomic promotion: validates in staging, backs up the live path and copies.
+# NOT run automatically. Only run it when the user asks.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
@@ -20,5 +20,5 @@ fi
 mkdir -p "$DST"
 rsync -a --delete --exclude='.git' "$SRC/" "$DST/"
 
-echo "promovido para $DST"
-echo "REINICIE o opencode antes de usar. Para voltar: rm -rf \"$DST\" && mv \"$BAK\" \"$DST\""
+echo "promoted to $DST"
+echo "RESTART OpenCode before use. To roll back: rm -rf \"$DST\" && mv \"$BAK\" \"$DST\""

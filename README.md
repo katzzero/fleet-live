@@ -12,7 +12,7 @@ The core idea: an orchestrator should choose *where* to delegate based on what i
 - **`agent_config`** — resolved model, quantization and context limit for one agent (or all).
 - **`fleet_prefer`** — declare an advisory server↔project affinity with a TTL; never blocks delegation.
 - **`fleet_interrupt`** — interrupt a stuck or superseded run by session ID or agent name. Restricted to sessions descended from the caller, so an agent can never kill work started by someone else.
-- **Desktop GUI** — a compact bottom bar (`FROTA`) with a token pill, a side panel with per-project token bars, and a `/frota` command.
+- **Desktop GUI** — a compact bottom bar (`FLEET`) with a token pill, a side panel with per-project token bars, and a `/fleet` command.
 - **Terminal UI** — a footer indicator, a `fleet-status` slash command, and a panel with token totals.
 - **RPC** — a shared `Fleet` contract (`snapshot`, `agentConfig`, `setServer`, `mailAuto`, `mailDeliver`, `updated` event) consumed by both UIs.
 - **Inter-project mail** — agents exchange letters with `fleet_mail_send` / `fleet_mail_read` / `fleet_mail_clear`. Sender is inferred from the calling session's project (id + name); recipient is a project id or name. By default letters stay pending and the recipient calls `fleet_mail_read`; opening them in the GUI is passive. Max 8000 characters per letter; history stays in plugin storage.
@@ -67,7 +67,7 @@ Restart OpenCode after changing the plugin list or its `options`.
 
 ## UI
 
-- **Desktop** — a `FROTA` bar pinned to the bottom of the window; click it (or run `/frota`) to open the side panel. The panel shows every configured host with an `on/off` toggle; the bar shows the first six plus a `+N` counter. Each model name and size is derived from its tag, so no per-model table needs updating. The panel also lists pending letters as `sender → recipient`; clicking one opens its text in a new side tab without marking it read. An `✉` pill in the bar shows the pending count. Next to the `auto on/off` toggle, a yellow `✉ read N` button appears only when this session's project has pending letters: clicking it injects all of them, oldest first, as synthetic events into the open session. Sending is done by agents via `fleet_mail_send`, not in the GUI.
+- **Desktop** — a `FLEET` bar pinned to the bottom of the window; click it (or run `/fleet`) to open the side panel. The panel shows every configured host with an `on/off` toggle; the bar shows the first six plus a `+N` counter. Each model name and size is derived from its tag, so no per-model table needs updating. The panel also lists pending letters as `sender → recipient`; clicking one opens its text in a new side tab without marking it read. An `✉` pill in the bar shows the pending count. Next to the `auto on/off` toggle, a yellow `✉ read N` button appears only when this session's project has pending letters: clicking it injects all of them, oldest first, as synthetic events into the open session. Sending is done by agents via `fleet_mail_send`, not in the GUI.
 - **Terminal** — a `LIVE …` footer indicator plus a `fleet-status` slash command and panel.
 
 Both UIs poll the RPC snapshot on an interval and also refresh on the `updated` event pushed by the server.

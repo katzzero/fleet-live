@@ -236,7 +236,7 @@ function FleetView(props: {
   return (
     <div class="fl-view">
       <div class="fl-heading">
-        <span>frota ao vivo</span>
+        <span>fleet live</span>
         <span class="fl-meta">{clock(s()?.updated ?? 0)}</span>
       </div>
 
@@ -365,8 +365,8 @@ export default Plugin.define({
     ctx.add(Slot, {
       at: "window.bottom",
       render: () => (
-        <div class="fl-bar" onClick={open} title="Clique para abrir o painel da frota">
-          <span class="fl-title">FROTA</span>
+        <div class="fl-bar" onClick={open} title="Click to open the fleet panel">
+          <span class="fl-title">FLEET</span>
           <HostCells hosts={snap()?.hosts ?? []} disabled={snap()?.disabled ?? []} limit={6} />
           <Show when={(snap()?.prefs.length ?? 0) > 0}>
             <span class="fl-prefbar">
@@ -393,7 +393,7 @@ export default Plugin.define({
       description: "Agents in session and resident models on configured servers",
       keywords: "fleet agents servers models",
       section: "general",
-      slash: { name: "frota" },
+      slash: { name: "fleet" },
       run: open,
     })
 
@@ -406,7 +406,7 @@ export default Plugin.define({
           ? [
               {
                 id: "fleet",
-                title: "Frota",
+                title: "Fleet",
                 closable: "hover",
                 fallback: true,
               },
