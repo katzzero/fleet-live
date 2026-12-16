@@ -411,3 +411,30 @@
 .fl-mail-read:hover {
   background: color-mix(in srgb, #d7ba7d 15%, transparent);
 }
+
+/* comms channels */
+.fl-comms-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 0;
+}
+
+.fl-comms-btn {
+  min-width: 22px;
+  padding: 0 5px;
+  font: inherit;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--muted, #888);
+  border: 1px solid var(--border, #333);
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.fl-comms-btn-on {
+  color: #98c379;
+  border-color: #98c379;
+  font-weight: 700;
+}

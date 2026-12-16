@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { Command, Panel, Plugin, Slot, Style } from "@opencode/plugin/gui"
-import { Fleet, type Letter, type Snapshot } from "./rpc"
+import { Fleet, type Comms, type CommsChannel, type CommsMessage, type Letter, type Snapshot } from "./rpc"
 import { For, Show, createSignal, onCleanup } from "solid-js"
 import css from "./gui.css?inline"
 
@@ -199,6 +199,50 @@ function MailView(props: {
   )
 }
 
+function CommsView(props: {
+  channels: CommsChannel[]
+  messages: CommsMessage[]
+  sessionID: string
+  onToggle: (id: string, enabled: boolean) => void
+}) {
+  const ids = ["1", "2", "3"]
+  const room = (id: string) => props.channels.find((c) => c.id === id)
+  const joined = (id: string) => !!room(id)?.members.includes(props.sessionID)
+  const unread = (id: string) =>
+    props.messages.filter(
+      (m) =>
+        m.channel === id &&
+        !m.delivered.some((d) => d.sessionID === props.sessionID) &&
+        (m.toSession === props.sessionID || m.omni),
+    ).length
+  return (
+    <div class="fl-section">
+      <div class="fl-heading">
+        <span>comms</span>
+        <span class="fl-meta">{ids.filter(joined).length}/3</span>
+      </div>
+      <For each={ids}>
+        {(id) => (
+          <div class="fl-comms-row">
+            <button
+              type="button"
+              class={`fl-comms-btn${joined(id) ? " fl-comms-btn-on" : ""}`}
+              title={joined(id) ? `Leave channel ${id}` : `Join channel ${id}`}
+              onClick={() => props.onToggle(id, !joined(id))}
+            >
+              {id}
+            </button>
+            <span class="fl-meta">
+              {room(id)?.members.length ?? 0} member(s)
+              <Show when={joined(id) && unread(id) > 0}> · {unread(id)} unread</Show>
+            </span>
+          </div>
+        )}
+      </For>
+    </div>
+  )
+}
+
 function MailTab(props: { snap: () => Snapshot | undefined; id: () => string }) {
   const letter = () => props.snap()?.letters.find((l) => l.id === props.id())
   return (
@@ -230,6 +274,9 @@ function FleetView(props: {
   onToggleAuto: () => void
   myPending: number
   onReadAll: () => void
+  sessionID: string
+  comms: Comms
+  onCommsToggle: (id: string, enabled: boolean) => void
 }) {
   const s = () => props.snap()
   const active = () => s()?.hosts.filter((h) => h.ok && h.models.length).length ?? 0
@@ -265,6 +312,13 @@ function FleetView(props: {
         myPending={props.myPending}
         onReadAll={props.onReadAll}
         onOpen={props.onOpenMail}
+      />
+
+      <CommsView
+        channels={props.comms.channels}
+        messages={props.comms.messages}
+        sessionID={props.sessionID}
+        onToggle={props.onCommsToggle}
       />
 
       <div class="fl-section">
@@ -351,6 +405,14 @@ export default Plugin.define({
         await refresh()
       } catch {}
     }
+    const commsToggle = async (id: string, enabled: boolean) => {
+      const sessionID = autoSession()
+      if (!sessionID) return
+      try {
+        await rpc.commsChannel({ sessionID, channel: id, leave: !enabled })
+        await refresh()
+      } catch {}
+    }
     const openMail = (id: string) => {
       const session = ctx.sessions.current() ?? ctx.sessions.list()[0]
       if (!session) return
@@ -421,6 +483,9 @@ export default Plugin.define({
           onToggleAuto={() => void toggleAuto()}
           myPending={myPending()}
           onReadAll={() => void readAll()}
+          sessionID={autoSession()}
+          comms={snap()?.comms ?? { channels: [], messages: [] }}
+          onCommsToggle={(id, enabled) => void commsToggle(id, enabled)}
         />
       ),
     })

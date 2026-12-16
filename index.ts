@@ -1,5 +1,5 @@
 import { Plugin } from "@opencode/plugin"
-import { Fleet, MAIL_MAX_CHARS, type AgentConfig, type Letter, type Snapshot } from "./rpc.js"
+import { Fleet, MAIL_MAX_CHARS, type AgentConfig, type Comms, type CommsChannel, type CommsMessage, type Letter, type Snapshot } from "./rpc.js"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
@@ -21,6 +21,9 @@ const DISABLED_KEY = "disabled"
 const LETTERS_KEY = "letters"
 const AUTO_KEY = "mailAuto"
 const AUTO_OFF_KEY = "mailAutoOff"
+const COMMS_CHANNELS_KEY = "commsChannels"
+const COMMS_MESSAGES_KEY = "commsMessages"
+const COMMS_CHANNEL_IDS = ["1", "2", "3"]
 const zeroCounts = (): Counts => ({ input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 })
 function addTokens(into: Counts, t: any) {
   into.input += Number(t?.input ?? 0)
@@ -136,6 +139,8 @@ export default Plugin.define({
     const autoSessions = new Set<string>()
     let autoOff = false
     let execSessionID = ""
+    let commsChannels: CommsChannel[] = []
+    let commsMessages: CommsMessage[] = []
     async function loadLetters() {
       try {
         const saved = ((await storage.get(LETTERS_KEY)) ?? []) as Letter[]
@@ -169,6 +174,31 @@ export default Plugin.define({
         await storage.set(AUTO_OFF_KEY, autoOff)
       } catch {}
     }
+    async function loadComms() {
+      try {
+        const c = ((await storage.get(COMMS_CHANNELS_KEY)) ?? []) as CommsChannel[]
+        const m = ((await storage.get(COMMS_MESSAGES_KEY)) ?? []) as CommsMessage[]
+        commsChannels = Array.isArray(c) ? c : []
+        commsMessages = Array.isArray(m) ? m : []
+      } catch {}
+    }
+    async function saveCommsChannels() {
+      try {
+        await storage.set(COMMS_CHANNELS_KEY, commsChannels)
+      } catch {}
+    }
+    async function saveCommsMessages() {
+      try {
+        await storage.set(COMMS_MESSAGES_KEY, commsMessages)
+      } catch {}
+    }
+    const commsOf = (sessionID: string) => commsChannels.filter((c) => c.members.includes(sessionID))
+    const commsUnread = (sessionID: string) =>
+      commsMessages.filter(
+        (m) =>
+          !m.delivered.some((d) => d.sessionID === sessionID) &&
+          (m.toSession === sessionID || (!!m.omni && commsChannels.some((c) => c.id === m.channel && c.members.includes(sessionID)))),
+      ).length
     const callerOf = () => sessionProjects.get(execSessionID || callerID) ?? callerProject
     async function sendLetter(from: string, fromName: string, to: string, toName: string, body: string) {
       const letter: Letter = {
@@ -184,7 +214,7 @@ export default Plugin.define({
       await loadLetters()
       letters.push(letter)
       await saveLetters()
-      // Fire-and-forget: nunca await de prompt dentro da tool (risco de deadlock).
+      // Fire-and-forget: never await a prompt inside the tool (deadlock risk).
       void injectAuto(letter.id)
       return letter
     }
@@ -225,6 +255,54 @@ export default Plugin.define({
         return true
       } catch {
         return false
+      }
+    }
+
+    async function deliverComms(messageID: string) {
+      try {
+        await loadComms()
+        const msg = commsMessages.find((m) => m.id === messageID)
+        if (!msg) return
+        const room = commsChannels.find((c) => c.id === msg.channel)
+        if (!room) return
+        const targets = msg.omni
+          ? room.members.filter((id) => id !== msg.fromSession)
+          : msg.toSession
+            ? [msg.toSession]
+            : []
+        const text = `[LLM→LLM · comms · #${msg.channel}${msg.omni ? " · omni" : ""}]\n✉ ${msg.fromName}: ${msg.body}\n\nReply with fleet_comms_send.`
+        const synthetic = (
+          ctx.session as unknown as { synthetic: (args: Record<string, unknown>) => Promise<unknown> }
+        ).synthetic.bind(ctx.session)
+        for (const id of targets) {
+          if (msg.delivered.some((d) => d.sessionID === id)) continue
+          let ok = false
+          for (const args of [
+            {
+              sessionID: id,
+              text,
+              description: `Comms #${msg.channel} from ${msg.fromName}`,
+              metadata: { fleetComms: messageID, channel: msg.channel },
+              delivery: "queue",
+            },
+            { sessionID: id, text, delivery: "queue" },
+          ]) {
+            try {
+              await synthetic(args)
+              ok = true
+              break
+            } catch {}
+          }
+          if (!ok) continue
+          await loadComms()
+          const saved = commsMessages.find((m) => m.id === messageID)
+          if (saved) {
+            saved.delivered = [...saved.delivered, { at: Date.now(), sessionID: id }]
+            await saveCommsMessages()
+          }
+        }
+      } catch {
+        // delivery failure keeps the message pending for other members
       }
     }
 
@@ -300,6 +378,7 @@ export default Plugin.define({
       tokens: { total: zeroCounts(), projects: [] },
       letters: [],
       auto: [],
+      comms: { channels: [], messages: [] },
     }
     let fleetReg: Awaited<ReturnType<typeof ctx.rpc.register<typeof Fleet>>> | undefined
     let providerReg: { dispose: () => Promise<void> } | undefined
@@ -312,7 +391,7 @@ export default Plugin.define({
       await saveDisabled()
       snap.disabled = [...disabled]
       await Promise.all([ctx.provider.reload(), ctx.tool.reload()])
-      return `${host.label} (${host.provider}) ${enabled ? "habilitado" : "DESABILITADO"}`
+      return `${host.label} (${host.provider}) ${enabled ? "enabled" : "DISABLED"}`
     }
 
     const root = join(process.env.HOME ?? "", ".config", "opencode")
@@ -380,7 +459,7 @@ export default Plugin.define({
       )
     }
 
-    function render(s: Snapshot, agentID?: string, project?: { id: string; name: string }) {
+    function render(s: Snapshot, agentID?: string, project?: { id: string; name: string }, sessionID?: string) {
       const now = Date.now()
       const short = (id: string) => id.slice(-6)
       const agentLine = s.agents.map((a) => `${a.id}(${a.sessions.length})`).join(" ") || "none"
@@ -416,7 +495,24 @@ export default Plugin.define({
           mailLine = `\n✉ ${pending.length} new letter(s) from ${names} — use fleet_mail_read`
         }
       }
-      return `<fleet-live>${current}\nagents: ${agentLine}\nservers: ${serverLine}${prefLine(now)}${tokLine}${mailLine}\n</fleet-live>`
+      let commsLine = ""
+      if (sessionID) {
+        const mine = s.comms.channels.filter((c) => c.members.includes(sessionID))
+        if (mine.length) {
+          const parts = mine.map((c) => {
+            const unread = s.comms.messages.filter(
+              (m) =>
+                m.channel === c.id &&
+                !m.delivered.some((d) => d.sessionID === sessionID) &&
+                (m.toSession === sessionID || m.omni),
+            ).length
+            const names = c.members.map((m) => sessionProjects.get(m)?.name ?? "?").join(", ")
+            return `#${c.id}[${names}]${unread ? ` ${unread} unread` : ""}`
+          })
+          commsLine = `\ncomms: ${parts.join(" | ")}`
+        }
+      }
+      return `<fleet-live>${current}\nagents: ${agentLine}\nservers: ${serverLine}${prefLine(now)}${tokLine}${mailLine}${commsLine}\n</fleet-live>`
     }
 
     async function refresh() {
@@ -476,6 +572,7 @@ export default Plugin.define({
       }
       await loadLetters()
       await loadAuto()
+      await loadComms()
       const liveIDs = new Set(allSessions.map((s) => s.id))
       let autoChanged = false
       for (const id of autoSessions) {
@@ -501,6 +598,10 @@ export default Plugin.define({
         tokens,
         letters: [...letters].sort((a, b) => b.at - a.at),
         auto: [...autoSessions],
+        comms: {
+          channels: [...commsChannels],
+          messages: [...commsMessages].sort((a, b) => b.at - a.at),
+        },
       }
 
       if (fleetReg) void fleetReg.events.emit("updated", { updated: now })
@@ -511,6 +612,7 @@ export default Plugin.define({
     await loadLetters()
     await loadAuto()
     await loadAutoOff()
+    await loadComms()
     providerReg = await ctx.provider.transform((editor) => {
       for (const provider of disabled) editor.remove(provider)
     })
@@ -543,13 +645,35 @@ export default Plugin.define({
         await loadDisabled()
         await loadLetters()
         await loadAuto()
+        await loadComms()
         return {
           ...snap,
           prefs: activePrefs(Date.now()),
           disabled: [...disabled],
           letters: [...letters].sort((a, b) => b.at - a.at),
           auto: [...autoSessions],
+          comms: {
+            channels: [...commsChannels],
+            messages: [...commsMessages].sort((a, b) => b.at - a.at),
+          },
         }
+      },
+      commsChannel: async (input) => {
+        const value = input as { sessionID?: string; channel?: string; leave?: boolean }
+        const sid = String(value.sessionID ?? "").trim()
+        if (!sid || !allSessions.some((s) => s.id === sid)) return { ok: false }
+        const channelID = String(value.channel ?? "").trim()
+        if (!COMMS_CHANNEL_IDS.includes(channelID)) return { ok: false }
+        await loadComms()
+        let room = commsChannels.find((c) => c.id === channelID)
+        if (!room) {
+          room = { id: channelID, label: channelID, members: [], openedAt: Date.now() }
+          commsChannels.push(room)
+        }
+        if (value.leave) room.members = room.members.filter((id) => id !== sid)
+        else if (!room.members.includes(sid)) room.members.push(sid)
+        await saveCommsChannels()
+        return { ok: true, channel: room }
       },
       mailAuto: async (input) => {
         const value = input as { sessionID?: string; enabled?: boolean }
@@ -599,7 +723,7 @@ export default Plugin.define({
       try {
         callerID = String((event as { sessionID?: string }).sessionID ?? "")
         callerProject = sessionProjects.get(callerID)
-        event.system.push({ type: "text", text: render(snap, String(event.agent), callerProject) })
+        event.system.push({ type: "text", text: render(snap, String(event.agent), callerProject, callerID) })
       } catch {
         // silencioso por design: o prompt segue sem o contexto do fleet-live
       }
@@ -613,7 +737,7 @@ export default Plugin.define({
         options: { codemode: false },
         execute: async () => {
           await refresh()
-          return { content: render(snap, undefined, callerProject) }
+          return { content: render(snap, undefined, callerProject, execSessionID || callerID) }
         },
       })
       editor.add({
@@ -896,6 +1020,136 @@ export default Plugin.define({
           else autoSessions.delete(sid)
           await saveAuto()
           return { content: `auto delivery ${value.enabled ? "on" : "off"} in this session (${sid.slice(-6)})` }
+        },
+      })
+      editor.add({
+        name: "fleet_comms_channel",
+        description:
+          "Manage comms channels. Three fixed channels: 1, 2, 3. No args lists your channels; channel joins one; channel with leave: true leaves it. Joining is the opt-in to receive its messages.",
+        input: {
+          type: "object",
+          properties: {
+            channel: { type: "string", description: "Channel id: 1, 2 or 3" },
+            leave: { type: "boolean", description: "Leave the given channel" },
+          },
+          additionalProperties: false,
+        },
+        options: { codemode: false },
+        execute: async (input) => {
+          const sid = execSessionID || callerID
+          if (!sid) return { content: "refused: calling session unknown" }
+          const value = input as { channel?: string; leave?: boolean }
+          await loadComms()
+          if (value.channel) {
+            if (!COMMS_CHANNEL_IDS.includes(value.channel)) return { content: "channel must be 1, 2 or 3" }
+            let room = commsChannels.find((c) => c.id === value.channel)
+            if (!room) {
+              room = { id: value.channel, label: value.channel, members: [], openedAt: Date.now() }
+              commsChannels.push(room)
+            }
+            if (value.leave) room.members = room.members.filter((id) => id !== sid)
+            else if (!room.members.includes(sid)) room.members.push(sid)
+            await saveCommsChannels()
+            return {
+              content: value.leave
+                ? `left channel #${room.id}`
+                : `joined #${room.id} · ${room.members.length} member(s)`,
+            }
+          }
+          const mine = commsOf(sid)
+          return {
+            content: mine.length
+              ? mine
+                  .map(
+                    (c) =>
+                      `#${c.id} [${c.members.map((m) => sessionProjects.get(m)?.name ?? "?").join(", ")}] ${commsUnread(sid)} unread`,
+                  )
+                  .join("\n")
+              : "no comms channel joined",
+          }
+        },
+      })
+      editor.add({
+        name: "fleet_comms_send",
+        description:
+          "Send a message to a comms channel. to: 'omni' reaches every other member; to: a session id (full or last 6 chars) reaches that member. Only members can send. Max 8000 chars. LLM-to-LLM: keep it terse.",
+        input: {
+          type: "object",
+          properties: {
+            channel: { type: "string", description: "Channel id" },
+            to: { type: "string", description: "'omni' or a member session id" },
+            body: { type: "string", description: "Message text (max 8000 chars)" },
+          },
+          required: ["channel", "to", "body"],
+          additionalProperties: false,
+        },
+        options: { codemode: false },
+        execute: async (input) => {
+          const sid = execSessionID || callerID
+          if (!sid) return { content: "refused: calling session unknown" }
+          const value = input as { channel?: string; to?: string; body?: string }
+          await loadComms()
+          const room = commsChannels.find((c) => c.id === String(value.channel ?? "").trim())
+          if (!room) return { content: "channel not found" }
+          if (!room.members.includes(sid)) return { content: `refused: not a member of #${room.id}` }
+          const to = String(value.to ?? "").trim()
+          const body = String(value.body ?? "")
+          if (!to) return { content: "recipient required (omni or session id)" }
+          if (!body.trim()) return { content: "message body empty" }
+          if (body.length > MAIL_MAX_CHARS) return { content: `message exceeds ${MAIL_MAX_CHARS} characters` }
+          const omni = to.toLowerCase() === "omni"
+          const target = omni
+            ? undefined
+            : room.members.find((id) => id === to || id.toLowerCase().endsWith(to.toLowerCase()))
+          if (!omni && !target) return { content: "recipient is not a channel member" }
+          const msg: CommsMessage = {
+            id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+            channel: room.id,
+            fromSession: sid,
+            fromName: projectNames.get(sessionProjects.get(sid)?.id ?? "") ?? "?",
+            fromProject: sessionProjects.get(sid)?.id ?? "",
+            toSession: target,
+            omni,
+            body,
+            at: Date.now(),
+            delivered: [],
+          }
+          commsMessages.push(msg)
+          await saveCommsMessages()
+          void deliverComms(msg.id)
+          return { content: `comms sent: #${room.id} → ${omni ? "omni" : target} (${msg.id})` }
+        },
+      })
+      editor.add({
+        name: "fleet_comms_read",
+        description:
+          "Read messages in your comms channels addressed to you or omni. Marks them delivered so they are not repeated. Pass all: true for the full channel history.",
+        input: {
+          type: "object",
+          properties: { all: { type: "boolean", description: "Include already-delivered messages" } },
+          additionalProperties: false,
+        },
+        options: { codemode: false },
+        execute: async (input) => {
+          const sid = execSessionID || callerID
+          if (!sid) return { content: "refused: calling session unknown" }
+          const all = (input as { all?: boolean }).all === true
+          await loadComms()
+          const mine = new Set(commsOf(sid).map((c) => c.id))
+          const selected = commsMessages.filter(
+            (m) =>
+              mine.has(m.channel) &&
+              (m.toSession === sid || m.omni) &&
+              (all || !m.delivered.some((d) => d.sessionID === sid)),
+          )
+          const lines = selected.map((m) => `[comms #${m.channel}${m.omni ? " omni" : ""} · ${new Date(m.at).toLocaleString()}] ${m.fromName}: ${m.body}`)
+          if (!all) {
+            for (const m of selected) {
+              m.delivered.push({ at: Date.now(), sessionID: sid })
+            }
+            if (selected.length) await saveCommsMessages()
+          }
+          return { content: lines.length ? lines.join("\n---\n") : "no comms message for this session" }
         },
       })
     })

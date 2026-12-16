@@ -115,6 +115,54 @@ const letter = {
   additionalProperties: false,
 } as const
 
+const commsChannel = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    label: { type: "string" },
+    members: { type: "array", items: { type: "string" } },
+    openedAt: { type: "number" },
+  },
+  required: ["id", "label", "members", "openedAt"],
+  additionalProperties: false,
+} as const
+
+const commsMessage = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    channel: { type: "string" },
+    fromSession: { type: "string" },
+    fromName: { type: "string" },
+    fromProject: { type: "string" },
+    toSession: { type: "string" },
+    omni: { type: "boolean" },
+    body: { type: "string" },
+    at: { type: "number" },
+    delivered: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { at: { type: "number" }, sessionID: { type: "string" } },
+        required: ["at", "sessionID"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["id", "channel", "fromSession", "fromName", "fromProject", "body", "at", "delivered"],
+  additionalProperties: false,
+} as const
+
+const comms = {
+  type: "object",
+  properties: {
+    channels: { type: "array", items: commsChannel },
+    messages: { type: "array", items: commsMessage },
+  },
+  required: ["channels", "messages"],
+  additionalProperties: false,
+} as const
+
 const host = {
   type: "object",
   properties: {
@@ -158,8 +206,30 @@ export const Fleet = Rpc.define({
           tokens: tokens,
           letters: { type: "array", items: letter },
           auto: { type: "array", items: { type: "string" } },
+          comms: comms,
         },
-        required: ["updated", "agents", "hosts", "sessions", "prefs", "disabled", "tokens", "letters", "auto"],
+        required: ["updated", "agents", "hosts", "sessions", "prefs", "disabled", "tokens", "letters", "auto", "comms"],
+        additionalProperties: false,
+      },
+    },
+    commsChannel: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" },
+          channel: { type: "string" },
+          leave: { type: "boolean" },
+        },
+        required: ["sessionID"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+          channel: commsChannel,
+        },
+        required: ["ok"],
         additionalProperties: false,
       },
     },
@@ -246,6 +316,23 @@ export type Letter = {
   delivered?: { at: number; sessionID: string }[]
 }
 
+export type CommsChannel = { id: string; label: string; members: string[]; openedAt: number }
+
+export type CommsMessage = {
+  id: string
+  channel: string
+  fromSession: string
+  fromName: string
+  fromProject: string
+  toSession?: string
+  omni?: boolean
+  body: string
+  at: number
+  delivered: { at: number; sessionID: string }[]
+}
+
+export type Comms = { channels: CommsChannel[]; messages: CommsMessage[] }
+
 export type Snapshot = {
   updated: number
   agents: { id: string; sessions: string[] }[]
@@ -267,6 +354,7 @@ export type Snapshot = {
   }
   letters: Letter[]
   auto: string[]
+  comms: Comms
 }
 
 
