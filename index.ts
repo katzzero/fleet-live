@@ -200,7 +200,19 @@ export default Plugin.define({
           (m.toSession === sessionID || (!!m.omni && commsChannels.some((c) => c.id === m.channel && c.members.includes(sessionID)))),
       ).length
     const callerOf = () => sessionProjects.get(execSessionID || callerID) ?? callerProject
-    async function sendLetter(from: string, fromName: string, to: string, toName: string, body: string) {
+    // A letter is addressed either to a project or to one session of it.
+    const letterTo = (l: Letter, sessionID: string, projectID: string, projectName: string) =>
+      l.toSession
+        ? l.toSession === sessionID
+        : l.to === projectID || l.toName.toLowerCase() === projectName.toLowerCase()
+    async function sendLetter(
+      from: string,
+      fromName: string,
+      to: string,
+      toName: string,
+      body: string,
+      toSession?: string,
+    ) {
       const letter: Letter = {
         id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
         from,
@@ -210,6 +222,7 @@ export default Plugin.define({
         body,
         at: Date.now(),
         read: false,
+        ...(toSession ? { toSession } : {}),
       }
       await loadLetters()
       letters.push(letter)
@@ -313,18 +326,21 @@ export default Plugin.define({
         if (autoOff) return
         const letter = letters.find((l) => l.id === letterID)
         if (!letter) return
-        const targets = allSessions
-          .filter(
-            (s) =>
-              autoSessions.has(s.id) &&
-              !s.parent &&
-              s.project &&
-              s.id !== (execSessionID || callerID) &&
-              (s.project === letter.to || projectNames.get(s.project)?.toLowerCase() === letter.toName.toLowerCase()),
-          )
-          .sort((a, b) => b.updated - a.updated)
+        const targets = letter.toSession
+          ? allSessions.filter((s) => s.id === letter.toSession && autoSessions.has(s.id))
+          : allSessions
+              .filter(
+                (s) =>
+                  autoSessions.has(s.id) &&
+                  !s.parent &&
+                  s.project &&
+                  s.id !== (execSessionID || callerID) &&
+                  (s.project === letter.to || projectNames.get(s.project)?.toLowerCase() === letter.toName.toLowerCase()),
+              )
+              .sort((a, b) => b.updated - a.updated)
         const target = targets[0]
         if (!target) return
+        if (target.id === (execSessionID || callerID)) return
         if ((letter.delivered ?? []).some((d) => d.sessionID === target.id)) return
         await deliverToSession(letter, target.id)
       } catch {
@@ -698,7 +714,7 @@ export default Plugin.define({
           .filter(
             (l) =>
               !l.read &&
-              (l.to === s.project || l.toName.toLowerCase() === name.toLowerCase()) &&
+              letterTo(l, sid, s.project, name) &&
               !(l.delivered ?? []).some((d) => d.sessionID === sid),
           )
           .sort((a, b) => a.at - b.at)
@@ -903,37 +919,51 @@ export default Plugin.define({
       editor.add({
         name: "fleet_mail_send",
         description:
-          "Send a letter from the calling agent's project to another project (id or name). Sender is inferred from the session. Max 8000 chars. LLM-to-LLM: keep it terse.",
+          "Send a letter to another project (id or name) or to one specific session of a project (toSession, full or last 6 chars). Sender is inferred from the session. Max 8000 chars. LLM-to-LLM: keep it terse.",
         input: {
           type: "object",
           properties: {
-            to: { type: "string", description: "Recipient project id or name" },
+            to: { type: "string", description: "Recipient project id or name (optional when toSession is given)" },
             toName: { type: "string", description: "Recipient display name (optional)" },
+            toSession: { type: "string", description: "Recipient session id (full or last 6 chars); targets that session only" },
             body: { type: "string", description: "Letter text (max 8000 chars)" },
           },
-          required: ["to", "body"],
+          required: ["body"],
           additionalProperties: false,
         },
         options: { codemode: false },
         execute: async (input) => {
           const from = callerOf()
           if (!from) return { content: "refused: calling session's project unknown" }
-          const value = input as { to?: string; toName?: string; body?: string }
-          const to = String(value.to ?? "").trim()
+          const value = input as { to?: string; toName?: string; toSession?: string; body?: string }
           const body = String(value.body ?? "")
-          if (!to) return { content: "recipient required" }
           if (!body.trim()) return { content: "letter body empty" }
           if (body.length > MAIL_MAX_CHARS)
             return { content: `letter exceeds ${MAIL_MAX_CHARS} characters` }
+          const needle = String(value.toSession ?? "").trim().toLowerCase()
+          let toSession: string | undefined
+          let to = String(value.to ?? "").trim()
+          let toName = value.toName?.trim() || ""
+          if (needle) {
+            const hit = allSessions.find((s) => s.id.toLowerCase() === needle || s.id.toLowerCase().endsWith(needle))
+            if (!hit) return { content: "session not found" }
+            toSession = hit.id
+            const project = sessionProjects.get(hit.id)
+            to = project?.id ?? to
+            toName = toName || `${project?.name ?? to} · ${hit.id.slice(-6)}`
+          }
+          if (!to) return { content: "recipient required (to or toSession)" }
           const known = [...projectNames].find(([id, name]) => id === to || name.toLowerCase() === to.toLowerCase())
-          const letter = await sendLetter(from.id, from.name, known?.[0] ?? to, value.toName?.trim() || known?.[1] || to, body)
-          return { content: `letter sent: ${from.name} → ${letter.toName} (${letter.id})` }
+          const letter = await sendLetter(from.id, from.name, known?.[0] ?? to, toName || known?.[1] || to, body, toSession)
+          return {
+            content: `letter sent: ${from.name} → ${letter.toName}${toSession ? ` [session ${toSession.slice(-6)}]` : ""} (${letter.id})`,
+          }
         },
       })
       editor.add({
         name: "fleet_mail_read",
         description:
-          "Read letters addressed to the calling agent's project. By default returns only unread ones and marks them read; pass all: true to see the full history (read and unread). Letters arrive only when you call this tool — nothing is injected into the prompt.",
+          "Read letters addressed to the calling agent's project or session. By default returns only unread ones and marks them read; pass all: true to see the full history (read and unread). Letters arrive only when you call this tool — nothing is injected into the prompt.",
         input: {
           type: "object",
           properties: { all: { type: "boolean", description: "Include already-read letters (history)" } },
@@ -944,14 +974,14 @@ export default Plugin.define({
           const project = callerOf()
           if (!project) return { content: "refused: calling session's project unknown" }
           const all = (input as { all?: boolean }).all === true
+          const sid = execSessionID || callerID
           await loadLetters()
-          const addressed = letters.filter(
-            (l) => l.to === project.id || l.toName.toLowerCase() === project.name.toLowerCase(),
-          )
+          const addressed = letters.filter((l) => letterTo(l, sid, project.id, project.name))
           const selected = all ? addressed : addressed.filter((l) => !l.read)
           const lines = selected.map((l) => {
             const state = l.read ? "read" : "new"
-            return `[${state} · from ${l.fromName} (${l.from}) · ${new Date(l.at).toLocaleString()}] ${l.body}`
+            const scope = l.toSession ? ` · session ${l.toSession.slice(-6)}` : ""
+            return `[${state}${scope} · from ${l.fromName} (${l.from}) · ${new Date(l.at).toLocaleString()}] ${l.body}`
           })
           const fresh = selected.filter((l) => !l.read)
           for (const l of fresh) l.read = true
@@ -977,9 +1007,9 @@ export default Plugin.define({
           const project = callerOf()
           if (!project) return { content: "refused: calling session's project unknown" }
           const id = String((input as { id?: string }).id ?? "").trim()
+          const sid = execSessionID || callerID
           await loadLetters()
-          const addressed = (l: Letter) =>
-            l.to === project.id || l.toName.toLowerCase() === project.name.toLowerCase()
+          const addressed = (l: Letter) => letterTo(l, sid, project.id, project.name)
           const before = letters.length
           letters = letters.filter((l) => !(addressed(l) && (!id || l.id === id)))
           const removed = before - letters.length

@@ -189,7 +189,7 @@ function MailView(props: {
                 <span class="fl-meta">({short(l.from)})</span>
                 <span class="fl-mail-arrow">→</span>
                 <span class="fl-mail-name">{l.toName}</span>
-                <span class="fl-meta">({short(l.to)})</span>
+                <span class="fl-meta">({l.toSession ? `ses ${short(l.toSession)}` : short(l.to)})</span>
               </button>
             )}
           </For>
@@ -390,11 +390,15 @@ export default Plugin.define({
     }
     const myPending = () => {
       const p = ctx.sessions.current()?.project
-      if (!p) return 0
+      const sid = autoSession()
+      if (!p || !sid) return 0
       const id = String(p.id)
       const name = String(p.name ?? "")
       return (snap()?.letters ?? []).filter(
-        (l) => !l.read && (l.to === id || l.toName.toLowerCase() === name.toLowerCase()),
+        (l) =>
+          !l.read &&
+          !(l.delivered ?? []).some((d) => d.sessionID === sid) &&
+          (l.toSession ? l.toSession === sid : l.to === id || l.toName.toLowerCase() === name.toLowerCase()),
       ).length
     }
     const readAll = async () => {

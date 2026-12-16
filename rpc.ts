@@ -101,6 +101,7 @@ const letter = {
     body: { type: "string" },
     at: { type: "number" },
     read: { type: "boolean" },
+    toSession: { type: "string" },
     delivered: {
       type: "array",
       items: {
@@ -313,6 +314,7 @@ export type Letter = {
   body: string
   at: number
   read: boolean
+  toSession?: string
   delivered?: { at: number; sessionID: string }[]
 }
 
