@@ -438,3 +438,20 @@
   border-color: #98c379;
   font-weight: 700;
 }
+
+.fl-comms-x {
+  margin-left: auto;
+  padding: 0 4px;
+  font: inherit;
+  font-size: 10px;
+  line-height: 15px;
+  color: #e06c75;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.fl-comms-x:hover {
+  border-color: #e06c75;
+}

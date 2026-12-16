@@ -675,12 +675,19 @@ export default Plugin.define({
         }
       },
       commsChannel: async (input) => {
-        const value = input as { sessionID?: string; channel?: string; leave?: boolean }
+        const value = input as { sessionID?: string; channel?: string; leave?: boolean; close?: boolean }
         const sid = String(value.sessionID ?? "").trim()
         if (!sid || !allSessions.some((s) => s.id === sid)) return { ok: false }
         const channelID = String(value.channel ?? "").trim()
         if (!COMMS_CHANNEL_IDS.includes(channelID)) return { ok: false }
         await loadComms()
+        if (value.close) {
+          commsChannels = commsChannels.filter((c) => c.id !== channelID)
+          commsMessages = commsMessages.filter((m) => m.channel !== channelID)
+          await saveCommsChannels()
+          await saveCommsMessages()
+          return { ok: true }
+        }
         let room = commsChannels.find((c) => c.id === channelID)
         if (!room) {
           room = { id: channelID, label: channelID, members: [], openedAt: Date.now() }
@@ -1055,12 +1062,13 @@ export default Plugin.define({
       editor.add({
         name: "fleet_comms_channel",
         description:
-          "Manage comms channels. Three fixed channels: 1, 2, 3. No args lists your channels; channel joins one; channel with leave: true leaves it. Joining is the opt-in to receive its messages.",
+          "Manage comms channels. Three fixed channels: 1, 2, 3. No args lists your channels; channel joins one; channel with leave: true leaves it; channel with close: true removes every member and clears its messages. Joining is the opt-in to receive its messages.",
         input: {
           type: "object",
           properties: {
             channel: { type: "string", description: "Channel id: 1, 2 or 3" },
             leave: { type: "boolean", description: "Leave the given channel" },
+            close: { type: "boolean", description: "Close the channel for everyone (removes all members)" },
           },
           additionalProperties: false,
         },
@@ -1068,10 +1076,17 @@ export default Plugin.define({
         execute: async (input) => {
           const sid = execSessionID || callerID
           if (!sid) return { content: "refused: calling session unknown" }
-          const value = input as { channel?: string; leave?: boolean }
+          const value = input as { channel?: string; leave?: boolean; close?: boolean }
           await loadComms()
           if (value.channel) {
             if (!COMMS_CHANNEL_IDS.includes(value.channel)) return { content: "channel must be 1, 2 or 3" }
+            if (value.close) {
+              commsChannels = commsChannels.filter((c) => c.id !== value.channel)
+              commsMessages = commsMessages.filter((m) => m.channel !== value.channel)
+              await saveCommsChannels()
+              await saveCommsMessages()
+              return { content: `channel #${value.channel} closed for everyone` }
+            }
             let room = commsChannels.find((c) => c.id === value.channel)
             if (!room) {
               room = { id: value.channel, label: value.channel, members: [], openedAt: Date.now() }

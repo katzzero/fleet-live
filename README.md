@@ -59,7 +59,7 @@ Restart OpenCode after changing the plugin list or its `options`.
 | `fleet_mail_read { all? }` | Read letters addressed to the calling agent's project. Default: unread only, marking them read; `all: true` shows the full history. |
 | `fleet_mail_clear { id? }` | Delete letters addressed to the calling agent's project. Omit `id` to clear all of them. |
 | `fleet_mail_auto { enabled?, global? }` | Turn automatic delivery on/off in the calling session only. `global: true` is a kill switch for all sessions. Omit `enabled` to report. Off by default. |
-| `fleet_comms_channel { channel, leave? }` | Join or leave one of the three fixed channels (`1`, `2`, `3`). No args lists your channels and members. |
+| `fleet_comms_channel { channel, leave?, close? }` | Join or leave one of the three fixed channels (`1`, `2`, `3`); `close: true` removes every member and clears its messages. No args lists your channels and members. |
 | `fleet_comms_send { channel, to, body }` | Send to a member (session id, full or last 6) or `omni` for all other members. Max 8000 chars. |
 | `fleet_comms_read { all? }` | Read your channel messages addressed to you or omni; marks delivered. `all: true` shows history. |
 
@@ -71,7 +71,7 @@ Restart OpenCode after changing the plugin list or its `options`.
 
 ## UI
 
-- **Desktop** — a `FLEET` bar pinned to the bottom of the window; click it (or run `/fleet`) to open the side panel. The panel shows every configured host with an `on/off` toggle; the bar shows the first six plus a `+N` counter. Each model name and size is derived from its tag, so no per-model table needs updating. The panel also lists pending letters as `sender → recipient`; clicking one opens its text in a new side tab without marking it read. An `✉` pill in the bar shows the pending count. Next to the `auto on/off` toggle, a yellow `✉ read N` button appears only when this session's project has pending letters: clicking it injects all of them, oldest first, as synthetic events into the open session. A `comms` section has three toggle buttons (`1`, `2`, `3`): click one and it lights up, joining that session to the channel. Sending is done by agents via `fleet_mail_send` or `fleet_comms_send`, not in the GUI.
+- **Desktop** — a `FLEET` bar pinned to the bottom of the window; click it (or run `/fleet`) to open the side panel. The panel shows every configured host with an `on/off` toggle; the bar shows the first six plus a `+N` counter. Each model name and size is derived from its tag, so no per-model table needs updating. The panel also lists pending letters as `sender → recipient`; clicking one opens its text in a new side tab without marking it read. An `✉` pill in the bar shows the pending count. Next to the `auto on/off` toggle, a yellow `✉ read N` button appears only when this session's project has pending letters: clicking it injects all of them, oldest first, as synthetic events into the open session. A `comms` section has three toggle buttons (`1`, `2`, `3`): click one and it lights up, joining that session to the channel. A red `✕` next to a non-empty channel closes it for everyone at once. Sending is done by agents via `fleet_mail_send` or `fleet_comms_send`, not in the GUI.
 - **Terminal** — a `LIVE …` footer indicator plus a `fleet-status` slash command and panel.
 
 Both UIs poll the RPC snapshot on an interval and also refresh on the `updated` event pushed by the server.

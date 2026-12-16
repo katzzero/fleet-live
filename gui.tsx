@@ -204,6 +204,7 @@ function CommsView(props: {
   messages: CommsMessage[]
   sessionID: string
   onToggle: (id: string, enabled: boolean) => void
+  onClose: (id: string) => void
 }) {
   const ids = ["1", "2", "3"]
   const room = (id: string) => props.channels.find((c) => c.id === id)
@@ -236,6 +237,16 @@ function CommsView(props: {
               {room(id)?.members.length ?? 0} member(s)
               <Show when={joined(id) && unread(id) > 0}> · {unread(id)} unread</Show>
             </span>
+            <Show when={(room(id)?.members.length ?? 0) > 0}>
+              <button
+                type="button"
+                class="fl-comms-x"
+                title={`Close channel ${id} for everyone`}
+                onClick={() => props.onClose(id)}
+              >
+                ✕
+              </button>
+            </Show>
           </div>
         )}
       </For>
@@ -277,6 +288,7 @@ function FleetView(props: {
   sessionID: string
   comms: Comms
   onCommsToggle: (id: string, enabled: boolean) => void
+  onCommsClose: (id: string) => void
 }) {
   const s = () => props.snap()
   const active = () => s()?.hosts.filter((h) => h.ok && h.models.length).length ?? 0
@@ -319,6 +331,7 @@ function FleetView(props: {
         messages={props.comms.messages}
         sessionID={props.sessionID}
         onToggle={props.onCommsToggle}
+        onClose={props.onCommsClose}
       />
 
       <div class="fl-section">
@@ -417,6 +430,14 @@ export default Plugin.define({
         await refresh()
       } catch {}
     }
+    const commsClose = async (id: string) => {
+      const sessionID = autoSession()
+      if (!sessionID) return
+      try {
+        await rpc.commsChannel({ sessionID, channel: id, close: true })
+        await refresh()
+      } catch {}
+    }
     const openMail = (id: string) => {
       const session = ctx.sessions.current() ?? ctx.sessions.list()[0]
       if (!session) return
@@ -490,6 +511,7 @@ export default Plugin.define({
           sessionID={autoSession()}
           comms={snap()?.comms ?? { channels: [], messages: [] }}
           onCommsToggle={(id, enabled) => void commsToggle(id, enabled)}
+          onCommsClose={(id) => void commsClose(id)}
         />
       ),
     })

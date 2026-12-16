@@ -220,6 +220,7 @@ export const Fleet = Rpc.define({
           sessionID: { type: "string" },
           channel: { type: "string" },
           leave: { type: "boolean" },
+          close: { type: "boolean" },
         },
         required: ["sessionID"],
         additionalProperties: false,
