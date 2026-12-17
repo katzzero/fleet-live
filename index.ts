@@ -196,6 +196,7 @@ export default Plugin.define({
     const commsUnread = (sessionID: string) =>
       commsMessages.filter(
         (m) =>
+          m.fromSession !== sessionID &&
           !m.delivered.some((d) => d.sessionID === sessionID) &&
           (m.toSession === sessionID || (!!m.omni && commsChannels.some((c) => c.id === m.channel && c.members.includes(sessionID)))),
       ).length
@@ -297,7 +298,9 @@ export default Plugin.define({
               description: `Comms #${msg.channel} from ${msg.fromName}`,
               metadata: { fleetComms: messageID, channel: msg.channel },
               delivery: "queue",
+              resume: true,
             },
+            { sessionID: id, text, delivery: "queue", resume: true },
             { sessionID: id, text, delivery: "queue" },
           ]) {
             try {
@@ -519,6 +522,7 @@ export default Plugin.define({
             const unread = s.comms.messages.filter(
               (m) =>
                 m.channel === c.id &&
+                m.fromSession !== sessionID &&
                 !m.delivered.some((d) => d.sessionID === sessionID) &&
                 (m.toSession === sessionID || m.omni),
             ).length
@@ -1184,6 +1188,7 @@ export default Plugin.define({
           const selected = commsMessages.filter(
             (m) =>
               mine.has(m.channel) &&
+              (all || m.fromSession !== sid) &&
               (m.toSession === sid || m.omni) &&
               (all || !m.delivered.some((d) => d.sessionID === sid)),
           )

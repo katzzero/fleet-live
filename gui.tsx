@@ -213,6 +213,7 @@ function CommsView(props: {
     props.messages.filter(
       (m) =>
         m.channel === id &&
+        m.fromSession !== props.sessionID &&
         !m.delivered.some((d) => d.sessionID === props.sessionID) &&
         (m.toSession === props.sessionID || m.omni),
     ).length
