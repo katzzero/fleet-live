@@ -12,7 +12,7 @@ The core idea: an orchestrator should choose *where* to delegate based on what i
 - **`agent_config`** — resolved model, quantization and context limit for one agent (or all).
 - **`fleet_prefer`** — declare an advisory server↔project affinity with a TTL; never blocks delegation.
 - **`fleet_interrupt`** — interrupt a stuck or superseded run by session ID or agent name. Restricted to sessions descended from the caller, so an agent can never kill work started by someone else.
-- **Desktop GUI** — a compact bottom bar (`FLEET`) with a token pill, a side panel with per-project token bars, and a `/fleet` command.
+- **Desktop GUI** (Psychoscript, `gui/plugin.toml` + `gui/init.js`) — a floating `FLEET` pill with server dots, a pending-mail count and tokens; a side panel with servers, mail, comms, tokens and preferences; a letter dialog; a composer pill and a `/fleet` command.
 - **Terminal UI** — a footer indicator, a `fleet-status` slash command, and a panel with token totals.
 - **RPC** — a shared `Fleet` contract (`snapshot`, `agentConfig`, `setServer`, `mailAuto`, `mailDeliver`, `commsChannel`, `updated` event) consumed by both UIs.
 - **Inter-project mail** — agents exchange letters with `fleet_mail_send` / `fleet_mail_read` / `fleet_mail_clear`. Sender is inferred from the calling session's project (id + name); the recipient is either a project (id or name) or one specific session of a project (`toSession`, full or last 6 chars). By default letters stay pending and the recipient calls `fleet_mail_read`; opening them in the GUI is passive. Max 8000 characters per letter; history stays in plugin storage.
@@ -71,36 +71,38 @@ Restart OpenCode after changing the plugin list or its `options`.
 
 ## UI
 
-- **Desktop** — a `FLEET` bar pinned to the bottom of the window; click it (or run `/fleet`) to open the side panel. The panel shows every configured host with an `on/off` toggle; the bar shows the first six plus a `+N` counter. Each model name and size is derived from its tag, so no per-model table needs updating. The panel also lists pending letters as `sender → recipient`; clicking one opens its text in a new side tab without marking it read. An `✉` pill in the bar shows the pending count. Next to the `auto on/off` toggle, a yellow `✉ read N` button appears only when this session's project has pending letters: clicking it injects all of them, oldest first, as synthetic events into the open session. A `comms` section has three toggle buttons (`1`, `2`, `3`): click one and it lights up, joining that session to the channel. A red `✕` next to a non-empty channel closes it for everyone at once. Sending is done by agents via `fleet_mail_send` or `fleet_comms_send`, not in the GUI.
+- **Desktop** (Psychoscript GUI in `gui/`) — a floating `FLEET` pill at the bottom-right with one dot per server (success = model resident, warning = free, danger = offline, muted = disabled), the pending-mail count and compact tokens; click it (or run `/fleet`, or the `Fleet` composer pill) to open the side panel. The panel shows servers with per-host switches, pending letters as `sender → recipient` (clicking one opens its full text in a dialog, without marking it read), `✉ read N` and `auto on/off` buttons for the current session, comms chips `#1 #2 #3` (lit = joined, with member count, unread count and a `✕` that closes the channel for everyone), a proportionally stacked token bar with per-project legend, and declared preferences. Sending is done by agents via `fleet_mail_send` or `fleet_comms_send`, not in the GUI.
 - **Terminal** — a `LIVE …` footer indicator plus a `fleet-status` slash command and panel.
 
-Both UIs poll the RPC snapshot on an interval and also refresh on the `updated` event pushed by the server.
+Both UIs poll the RPC snapshot on an interval (the GUI also refreshes every 3 s) and the TUI also listens to the `updated` event pushed by the server.
 
 ## Architecture
 
 ```
 index.ts          server plugin: host/session sampling, tools, context hook
-rpc.ts            Fleet RPC contract (snapshot, agentConfig, setServer, mailAuto, mailDeliver, updated)
-gui.tsx/gui.css   desktop GUI (Solid + @opencode/plugin/gui)
+rpc.ts            Fleet RPC contract (snapshot, agentConfig, setServer, mailAuto, mailDeliver, commsChannel, updated)
+gui/plugin.toml   desktop GUI manifest (Psychoscript, OpenCode >= 2.6)
+gui/init.js       desktop GUI: floating pill, side panel, letter dialog, commands
 tui.tsx           terminal UI (Solid + @opencode/plugin/tui)
-vite.config.ts    build preset; emits dist/gui-experimental.cjs
 ```
 
-The server reads the OpenCode config to resolve per-agent model references (both inline agent definitions and `agent/*.md` frontmatter), matches providers to host labels, and keeps a 2-second polling loop. Token totals are computed from each session's `tokens` field and grouped by `projectID`; project names come from the session's `location.directory`, so no authenticated HTTP call is needed. The GUI bundle is prebuilt and committed, so a plain clone works without a build step.
+The server reads the OpenCode config to resolve per-agent model references (both inline agent definitions and `agent/*.md` frontmatter), matches providers to host labels, and keeps a 2-second polling loop. Token totals are computed from each session's `tokens` field and grouped by `projectID`; project names come from the session's `location.directory`, so no authenticated HTTP call is needed.
 
 ## Build
 
 ```sh
 npm install
-npm run build   # rebuilds dist/gui-experimental.cjs
-npm run check   # typecheck of index.ts, rpc.ts, gui.tsx (tui.tsx has pre-existing JSX type errors)
+npm run check   # typecheck of index.ts and rpc.ts (tui.tsx has pre-existing JSX type errors)
+node --check gui/init.js   # syntax check of the Psychoscript GUI
 ```
+
+The GUI needs no build step: OpenCode loads `gui/plugin.toml` and `gui/init.js` directly.
 
 ## Notes
 
 - The plugin reads local OpenCode config and queries each configured host over HTTP; the only writes are to its own plugin storage (preferences, disabled servers, letters and auto toggles). See `WORKFLOW.md` for the safe staging → check → promote process.
 - Host reachability is sampled with a short timeout; an unreachable host is shown as `offline` rather than raising.
-- Requires OpenCode 2.3.2 or compatible for the GUI/TUI plugin APIs.
+- Requires OpenCode 2.6 or compatible: the desktop GUI is a Psychoscript plugin (`gui/plugin.toml`), and the old Solid `.cjs` GUI bundle is no longer supported by the host.
 
 ## License
 

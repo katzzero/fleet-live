@@ -1,0 +1,365 @@
+const plugin = require("@opencode/plugin")
+const ui = require("@opencode/ui")
+
+const CHANNELS = ["1", "2", "3"]
+const SERIES = [
+  "avatar-orange",
+  "avatar-cyan",
+  "avatar-green",
+  "avatar-red",
+  "avatar-pink",
+  "avatar-blue",
+  "avatar-purple",
+  "avatar-yellow",
+]
+
+const short = (id) => String(id || "").slice(-6)
+const clock = (ts) => (ts ? new Date(ts).toLocaleTimeString() : "--:--:--")
+const compact = (n) =>
+  n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}K` : String(n ?? 0)
+const modelLabel = (tag) => {
+  if (!tag) return ""
+  const [name, ctx] = String(tag).split("@")
+  const base = name.split("/").pop().split(":")[0]
+  const k = ctx ? ` ${Math.round(Number(ctx) / 1024)}K` : ""
+  return `${base}${k}`
+}
+
+module.exports = plugin.defineWindow((ctx) => {
+  const Server = ctx.GetService("Server")
+  const Dialog = ctx.GetService("Dialog")
+  const Layout = ctx.GetService("Layout")
+  const changed = ctx.CreateSignal()
+
+  let snap
+  let error
+  let selected = ""
+
+  const unwrap = (res) => {
+    if (!res || !res.ok) return undefined
+    const raw = res.json
+    return raw && typeof raw === "object" && raw.output && typeof raw.output === "object" ? raw.output : raw
+  }
+  const rpc = async (method, input) => unwrap(await Server.RpcAsync("fleet-live", method, input ?? {}))
+
+  const refresh = () =>
+    task.spawn(async () => {
+      try {
+        const next = await rpc("snapshot")
+        if (next) {
+          snap = next
+          error = undefined
+        }
+      } catch (err) {
+        error = err && err.message ? err.message : String(err)
+      }
+      changed.Fire()
+    })
+
+  refresh()
+  setInterval(refresh, 3000)
+
+  const version = () => changed.Version()
+  const openPanel = () => Layout.OpenPanel("fleet")
+  const togglePanel = () => Layout.TogglePanel("fleet")
+
+  // ---- data helpers -------------------------------------------------------
+
+  const disabled = () => (snap && snap.disabled) || []
+  const hostState = (h) => {
+    if (disabled().includes(h.provider)) return { color: "text-muted", label: "off" }
+    if (!h.ok) return { color: "status-danger", label: "offline" }
+    if (!h.models.length) return { color: "status-warning", label: "free" }
+    return { color: "status-success", label: modelLabel(h.models[0]) }
+  }
+  const dot = (color) => ui.text("●", { size: 9, color })
+  const mySession = (sessionId) => sessionId || ""
+  const myProject = (sessionId) => {
+    const row = (snap?.sessionProjects ?? []).find((x) => x.session === mySession(sessionId))
+    return row ? { id: row.project, name: row.name } : undefined
+  }
+  const mine = (letter, sessionId) => {
+    const project = myProject(sessionId)
+    if (!project) return false
+    if (letter.toSession) return letter.toSession === sessionId
+    return letter.to === project.id || String(letter.toName).toLowerCase() === project.name.toLowerCase()
+  }
+  const myPending = (sessionId) =>
+    (snap?.letters ?? []).filter(
+      (l) =>
+        !l.read &&
+        !(l.delivered ?? []).some((d) => d.sessionID === sessionId) &&
+        mine(l, sessionId),
+    ).length
+  const commsUnread = (channelId, sessionId) =>
+    (snap?.comms.messages ?? []).filter(
+      (m) =>
+        m.channel === channelId &&
+        m.fromSession !== sessionId &&
+        !m.delivered.some((d) => d.sessionID === sessionId) &&
+        (m.toSession === sessionId || m.omni),
+    ).length
+
+  // ---- actions (RPC) ------------------------------------------------------
+
+  const act = (method, input) =>
+    task.spawn(async () => {
+      await rpc(method, input)
+      refresh()
+    })
+  const toggleServer = (h) => act("setServer", { server: h.provider, enabled: disabled().includes(h.provider) })
+  const toggleAuto = (sessionId) =>
+    act("mailAuto", { sessionID: sessionId, enabled: !(snap?.auto ?? []).includes(sessionId) })
+  const readAll = (sessionId) => act("mailDeliver", { sessionID: sessionId })
+  const toggleChannel = (sessionId, id, leave) => act("commsChannel", { sessionID: sessionId, channel: id, leave })
+  const closeChannel = (sessionId, id) => act("commsChannel", { sessionID: sessionId, channel: id, close: true })
+
+  const openLetter = (id) => {
+    selected = id
+    Dialog.Open("letter")
+  }
+
+  // ---- shared pieces ------------------------------------------------------
+
+  const heading = (title, meta) =>
+    ui.row({ justify: "between", align: "center" }, [
+      ui.text(title.toUpperCase(), { size: 10, weight: "semibold", color: "text-weak" }),
+      meta ? ui.text(meta, { size: 10, color: "text-faint" }) : null,
+    ])
+
+  const section = (title, meta, rows) => ui.col({ gap: 8 }, [heading(title, meta), ...rows])
+
+  const serverRow = (view, h) => {
+    const state = hostState(h)
+    return ui.row({ justify: "between", align: "center", gap: 8 }, [
+      ui.row({ align: "center", gap: 6, grow: 1, shrink: true }, [
+        dot(state.color),
+        ui.text(h.label, { weight: "semibold" }),
+        ui.text(state.label, { size: 11, color: "text-weak", truncate: true }),
+      ]),
+      ui.switch({
+        checked: !disabled().includes(h.provider),
+        onChange: view.Handler(() => toggleServer(h)),
+      }),
+    ])
+  }
+
+  const mailLine = (view, l) =>
+    ui.box(
+      {
+        onPress: view.Handler(() => openLetter(l.id)),
+        hover: "surface-hover",
+        radius: 4,
+        px: 6,
+        py: 4,
+      },
+      [
+        ui.row({ align: "center", gap: 5 }, [
+          ui.text(l.fromName, { size: 11, weight: "semibold", truncate: true }),
+          ui.text("→", { size: 11, color: "text-weak" }),
+          ui.text(l.toName, { size: 11, truncate: true }),
+          ui.text(l.toSession ? `ses ${short(l.toSession)}` : short(l.to), { size: 10, color: "text-faint" }),
+        ]),
+      ],
+    )
+
+  const tokenBar = () => {
+    const projects = snap?.tokens.projects ?? []
+    if (!projects.length) return ui.text("no tokens yet", { size: 11, color: "text-weak" })
+    return ui.col({ gap: 6 }, [
+      ui.row({ gap: 2, h: 8, w: "full" }, projects.map((p, i) =>
+        ui.box({ grow: Math.max(1, p.input + p.output), fill: SERIES[i % SERIES.length], radius: 2 }),
+      )),
+      ...projects.slice(0, 6).map((p, i) =>
+        ui.row({ align: "center", gap: 6 }, [
+          dot(SERIES[i % SERIES.length]),
+          ui.text(p.name, { size: 11, truncate: true, grow: 1 }),
+          ui.text(compact(p.input + p.output), { size: 11, color: "text-weak" }),
+          ui.text(`cache ${compact(p.cacheRead)}`, { size: 10, color: "text-faint" }),
+        ]),
+      ),
+    ])
+  }
+
+  // ---- floating pill (window overlay) -------------------------------------
+
+  ctx.AddSlot({
+    id: "pill",
+    at: "window.overlay",
+    render: (view) =>
+      view.Memo("pill", version(), () => {
+        const hosts = snap?.hosts ?? []
+        const pending = (snap?.letters ?? []).filter((l) => !l.read).length
+        const total = snap?.tokens.total ?? { input: 0, output: 0 }
+        return ui.row({ justify: "end", align: "end", pad: 10 }, [
+          ui.row(
+            {
+              align: "center",
+              gap: 7,
+              px: 10,
+              py: 4,
+              fill: "surface-1",
+              border: "border-weak",
+              radius: 999,
+              cursor: "pointer",
+              hover: "surface-hover",
+              onPress: view.Handler(openPanel),
+            },
+            [
+              ui.text("FLEET", { size: 9, weight: "bold", color: "text-weak" }),
+              ...hosts.map((h) => dot(hostState(h).color)),
+              pending ? ui.text(`✉${pending}`, { size: 10, weight: "semibold", color: "status-warning" }) : null,
+              ui.text(compact(total.input + total.output), { size: 10, color: "text-weak" }),
+              error ? dot("status-danger") : null,
+            ],
+          ),
+        ])
+      }),
+  })
+
+  // ---- side panel ---------------------------------------------------------
+
+  ctx.AddPanel({
+    id: "fleet",
+    title: "Fleet",
+    description: "Servers, mail, comms and tokens",
+    icon: "server",
+    wide: true,
+    fallback: true,
+    mobile: { title: "Fleet", order: 10, kind: "tab" },
+    render: (view, props) =>
+      view.Memo("panel", `${version()}:${props.sessionId}`, () => {
+        if (!snap) return ui.col({ pad: 12, gap: 8 }, [ui.text(error || "loading…", { size: 12, color: error ? "status-danger" : "text-weak" })])
+        const sid = props.sessionId
+        const active = (snap.hosts ?? []).filter((h) => h.ok && h.models.length).length
+        const pending = (snap.letters ?? []).filter((l) => !l.read)
+        const autoOn = (snap.auto ?? []).includes(sid)
+        const rows = []
+
+        rows.push(
+          ui.row({ justify: "between", align: "baseline" }, [
+            ui.text("fleet live", { size: 12, weight: "semibold" }),
+            ui.text(clock(snap.updated), { size: 10, color: "text-faint" }),
+          ]),
+        )
+
+        rows.push(
+          section("servers", `${active}/${snap.hosts.length} with model`, (snap.hosts ?? []).map((h) => serverRow(view, h))),
+        )
+
+        rows.push(
+          section(
+            "mail",
+            `${pending.length} pending`,
+            [
+              ...(pending.length ? pending.slice(0, 8).map((l) => mailLine(view, l)) : [ui.text("no pending letter", { size: 11, color: "text-weak" })]),
+              ui.row({ gap: 6 }, [
+                myPending(sid) > 0
+                  ? ui.button({
+                      text: `✉ read ${myPending(sid)}`,
+                      size: "small",
+                      variant: "outline",
+                      onPress: view.Handler(() => readAll(sid)),
+                    })
+                  : null,
+                ui.button({
+                  text: `auto ${autoOn ? "on" : "off"}`,
+                  size: "small",
+                  variant: autoOn ? "primary" : "ghost",
+                  onPress: view.Handler(() => toggleAuto(sid)),
+                }),
+              ]),
+            ],
+          ),
+        )
+
+        rows.push(
+          section(
+            "comms",
+            CHANNELS.filter((id) => {
+              const room = (snap.comms.channels ?? []).find((c) => c.id === id)
+              return room && room.members.includes(sid)
+            }).length + "/3",
+            CHANNELS.map((id) => {
+              const room = (snap.comms.channels ?? []).find((c) => c.id === id)
+              const joined = !!room && room.members.includes(sid)
+              const unread = joined ? commsUnread(id, sid) : 0
+              return ui.row({ align: "center", gap: 6 }, [
+                ui.pill({
+                  text: `#${id}`,
+                  tone: joined ? "accent" : undefined,
+                  pressed: joined,
+                  onPress: view.Handler(() => toggleChannel(sid, id, joined)),
+                }),
+                ui.text(`${room ? room.members.length : 0} member(s)`, { size: 10, color: "text-weak" }),
+                unread ? ui.text(`${unread} unread`, { size: 10, color: "status-warning" }) : null,
+                room && room.members.length
+                  ? ui.button({
+                      text: "✕",
+                      size: "small",
+                      variant: "ghost",
+                      onPress: view.Handler(() => closeChannel(sid, id)),
+                    })
+                  : null,
+              ])
+            }),
+          ),
+        )
+
+        rows.push(section("tokens", clock(snap.updated), [tokenBar()]))
+
+        rows.push(
+          section("preferences", String((snap.prefs ?? []).length), [
+            (snap.prefs ?? []).length
+              ? ui.row({ gap: 6, wrap: true }, (snap.prefs ?? []).map((p) => ui.pill({ text: `${p.server}=${p.project} ${p.ttl}` })))
+              : ui.text("no preference declared", { size: 11, color: "text-weak" }),
+          ]),
+        )
+
+        rows.push(ui.text("auto-refresh every 3 s · source: /api/ps + local sessions", { size: 10, color: "text-fainter" }))
+
+        return ui.col({ pad: 12, gap: 16 }, rows)
+      }),
+  })
+
+  // ---- letter dialog ------------------------------------------------------
+
+  ctx.AddDialog({
+    id: "letter",
+    title: "Letter",
+    size: "large",
+    render: (view) =>
+      view.Memo("letter", `${version()}:${selected}`, () => {
+        const letter = (snap?.letters ?? []).find((l) => l.id === selected)
+        if (!letter) return ui.text("letter not found", { size: 12, color: "text-weak" })
+        return ui.col({ pad: 16, gap: 12 }, [
+          ui.row({ gap: 6, wrap: true, align: "center" }, [
+            ui.text(letter.fromName, { weight: "semibold" }),
+            ui.text(`(${short(letter.from)})`, { size: 11, color: "text-weak" }),
+            ui.text("→", { color: "text-weak" }),
+            ui.text(letter.toName, { weight: "semibold" }),
+            ui.text(`(${short(letter.to)})`, { size: 11, color: "text-weak" }),
+            ui.text(new Date(letter.at).toLocaleString(), { size: 11, color: "text-weaker" }),
+          ]),
+          ui.text(letter.body, { wrap: true }),
+        ])
+      }),
+  })
+
+  // ---- entry points -------------------------------------------------------
+
+  ctx.AddCommand({
+    id: "open",
+    title: "Fleet: live status",
+    section: "general",
+    slash: { name: "fleet" },
+    run: openPanel,
+  })
+
+  ctx.AddComposerPill({
+    id: "fleet",
+    order: 10,
+    show: () => ({ label: "Fleet", title: "Servers, mail, comms and tokens" }),
+    run: togglePanel,
+  })
+})

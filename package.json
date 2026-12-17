@@ -1,25 +1,22 @@
 {
   "name": "fleet-live",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "type": "module",
   "scripts": {
-    "build": "vite build",
     "typecheck": "tsc --noEmit",
     "check": "npm exec --yes --package=typescript@5 -- tsc --noEmit -p tsconfig.check.json"
   },
   "exports": {
     ".": "./index.ts",
     "./tui": "./tui.tsx",
-    "./gui-experimental": "./dist/gui-experimental.cjs",
+    "./gui-experimental": "./gui/plugin.toml",
     "./rpc": "./rpc.ts"
   },
   "dependencies": {
-    "@opencode/plugin": "2.3.2"
+    "@opencode/plugin": "2.6.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
-    "solid-js": "^1.9.0",
-    "vite": "^7.0.0",
-    "vite-plugin-solid": "^2.11.0"
+    "solid-js": "^1.9.0"
   }
 }

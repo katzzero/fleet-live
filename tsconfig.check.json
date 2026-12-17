@@ -1,4 +1,4 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["index.ts", "rpc.ts", "gui.tsx"]
+  "include": ["index.ts", "rpc.ts"]
 }

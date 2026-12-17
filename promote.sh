@@ -12,7 +12,7 @@ STAGE="$HOME/.config/opencode/.fleet-live.stage.$STAMP"
 
 cd "$SRC"
 npm run check
-npm run build
+node --check gui/init.js
 
 mkdir -p "$BACKUPS"
 

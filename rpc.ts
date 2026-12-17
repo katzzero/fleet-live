@@ -164,6 +164,17 @@ const comms = {
   additionalProperties: false,
 } as const
 
+const sessionProject = {
+  type: "object",
+  properties: {
+    session: { type: "string" },
+    project: { type: "string" },
+    name: { type: "string" },
+  },
+  required: ["session", "project", "name"],
+  additionalProperties: false,
+} as const
+
 const host = {
   type: "object",
   properties: {
@@ -208,8 +219,9 @@ export const Fleet = Rpc.define({
           letters: { type: "array", items: letter },
           auto: { type: "array", items: { type: "string" } },
           comms: comms,
+          sessionProjects: { type: "array", items: sessionProject },
         },
-        required: ["updated", "agents", "hosts", "sessions", "prefs", "disabled", "tokens", "letters", "auto", "comms"],
+        required: ["updated", "agents", "hosts", "sessions", "prefs", "disabled", "tokens", "letters", "auto", "comms", "sessionProjects"],
         additionalProperties: false,
       },
     },
@@ -358,6 +370,7 @@ export type Snapshot = {
   letters: Letter[]
   auto: string[]
   comms: Comms
+  sessionProjects: { session: string; project: string; name: string }[]
 }
 
 

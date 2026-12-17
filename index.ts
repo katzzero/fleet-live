@@ -398,6 +398,7 @@ export default Plugin.define({
       letters: [],
       auto: [],
       comms: { channels: [], messages: [] },
+      sessionProjects: [],
     }
     let fleetReg: Awaited<ReturnType<typeof ctx.rpc.register<typeof Fleet>>> | undefined
     let providerReg: { dispose: () => Promise<void> } | undefined
@@ -622,6 +623,7 @@ export default Plugin.define({
           channels: [...commsChannels],
           messages: [...commsMessages].sort((a, b) => b.at - a.at),
         },
+        sessionProjects: [...sessionProjects].map(([session, p]) => ({ session, project: p.id, name: p.name })),
       }
 
       if (fleetReg) void fleetReg.events.emit("updated", { updated: now })
