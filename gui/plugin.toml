@@ -1,7 +1,7 @@
 #:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 id = "fleet-live"
 name = "Fleet Live"
-version = "0.8.1"
+version = "0.8.2"
 contract = "1.20"
 description = "Live view of the LLM fleet: servers, resident models, tokens, inter-project mail and comms."
 capabilities = ["server-write"]

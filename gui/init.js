@@ -279,19 +279,29 @@ module.exports = plugin.defineWindow((ctx) => {
             CHANNELS.filter((id) => {
               const room = (snap.comms.channels ?? []).find((c) => c.id === id)
               return room && room.members.includes(sid)
-            }).length + "/3",
+            }).length + `/3 · ses ${short(sid)}`,
             CHANNELS.map((id) => {
               const room = (snap.comms.channels ?? []).find((c) => c.id === id)
               const joined = !!room && room.members.includes(sid)
               const unread = joined ? commsUnread(id, sid) : 0
+              const names = room
+                ? room.members
+                    .map((m) => (snap.sessionProjects ?? []).find((x) => x.session === m)?.name ?? short(m))
+                    .join(", ")
+                : ""
               return ui.row({ align: "center", gap: 6 }, [
-                ui.pill({
-                  text: `#${id}`,
-                  tone: joined ? "accent" : undefined,
-                  pressed: joined,
+                ui.button({
+                  text: joined ? `#${id} ✓` : `#${id}`,
+                  size: "small",
+                  variant: joined ? "primary" : "ghost",
                   onPress: view.Handler(() => toggleChannel(sid, id, joined)),
                 }),
-                ui.text(`${room ? room.members.length : 0} member(s)`, { size: 10, color: "text-weak" }),
+                ui.text(room && room.members.length ? names : "empty", {
+                  size: 10,
+                  color: joined ? "text-weak" : "text-weaker",
+                  truncate: true,
+                  grow: 1,
+                }),
                 unread ? ui.text(`${unread} unread`, { size: 10, color: "status-warning" }) : null,
                 room && room.members.length
                   ? ui.button({
