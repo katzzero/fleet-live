@@ -237,7 +237,7 @@ module.exports = plugin.defineWindow((ctx) => {
         const rows = []
 
         rows.push(
-          ui.row({ justify: "between", align: "baseline" }, [
+          ui.row({ justify: "between", align: "center" }, [
             ui.text("fleet live", { size: 12, weight: "semibold" }),
             ui.text(clock(snap.updated), { size: 10, color: "text-faint" }),
           ]),
@@ -316,7 +316,7 @@ module.exports = plugin.defineWindow((ctx) => {
           ]),
         )
 
-        rows.push(ui.text("auto-refresh every 3 s · source: /api/ps + local sessions", { size: 10, color: "text-fainter" }))
+        rows.push(ui.text("auto-refresh every 3 s · source: /api/ps + local sessions", { size: 10, color: "text-weaker" }))
 
         return ui.col({ pad: 12, gap: 16 }, rows)
       }),
