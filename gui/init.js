@@ -129,6 +129,28 @@ module.exports = plugin.defineWindow((ctx) => {
 
   const section = (title, meta, rows) => ui.col({ gap: 8 }, [heading(title, meta), ...rows])
 
+  const chip = (view, label, active, onPress) =>
+    ui.row(
+      {
+        align: "center",
+        px: 8,
+        py: 3,
+        radius: 999,
+        border: active ? "status-warning" : "border-weak",
+        fill: active ? "status-warning-bg" : undefined,
+        hover: active ? undefined : "surface-hover",
+        cursor: "pointer",
+        onPress: view.Handler(onPress),
+      },
+      [
+        ui.text(label, {
+          size: 11,
+          weight: active ? "semibold" : "regular",
+          color: active ? "status-warning" : "text-weak",
+        }),
+      ],
+    )
+
   const serverRow = (view, h) => {
     const state = hostState(h)
     return ui.row({ justify: "between", align: "center", gap: 8 }, [
@@ -262,12 +284,7 @@ module.exports = plugin.defineWindow((ctx) => {
                       onPress: view.Handler(() => readAll(sid)),
                     })
                   : null,
-                ui.button({
-                  text: `auto ${autoOn ? "on" : "off"}`,
-                  size: "small",
-                  variant: autoOn ? "primary" : "ghost",
-                  onPress: view.Handler(() => toggleAuto(sid)),
-                }),
+                chip(view, `auto ${autoOn ? "on" : "off"}`, autoOn, () => toggleAuto(sid)),
               ]),
             ],
           ),
@@ -290,12 +307,7 @@ module.exports = plugin.defineWindow((ctx) => {
                     .join(", ")
                 : ""
               return ui.row({ align: "center", gap: 6 }, [
-                ui.button({
-                  text: joined ? `#${id} ✓` : `#${id}`,
-                  size: "small",
-                  variant: joined ? "primary" : "ghost",
-                  onPress: view.Handler(() => toggleChannel(sid, id, joined)),
-                }),
+                chip(view, joined ? `#${id} ✓` : `#${id}`, joined, () => toggleChannel(sid, id, joined)),
                 ui.text(room && room.members.length ? names : "empty", {
                   size: 10,
                   color: joined ? "text-weak" : "text-weaker",
