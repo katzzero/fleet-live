@@ -102,7 +102,7 @@ The GUI needs no build step: OpenCode loads `gui/plugin.toml` and `gui/init.js` 
 
 - The plugin reads local OpenCode config and queries each configured host over HTTP; the only writes are to its own plugin storage (preferences, disabled servers, letters and auto toggles). See `WORKFLOW.md` for the safe staging → check → promote process.
 - Host reachability is sampled with a short timeout; an unreachable host is shown as `offline` rather than raising.
-- Requires OpenCode 2.6 or compatible: the desktop GUI is a Psychoscript plugin (`gui/plugin.toml`), and the old Solid `.cjs` GUI bundle is no longer supported by the host.
+- Requires OpenCode 2.6.1 or compatible (built against `@opencode/plugin` 2.6.1, GUI contract 1.20): the desktop GUI is a Psychoscript plugin (`gui/plugin.toml` + `gui/init.js`), and the old Solid `.cjs` GUI bundle is no longer supported by the host.
 
 ## License
 
