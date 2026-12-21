@@ -67,10 +67,11 @@ module.exports = plugin.defineWindow((ctx) => {
 
   const disabled = () => (snap && snap.disabled) || []
   const hostState = (h) => {
-    if (disabled().includes(h.provider)) return { color: "text-muted", label: "off" }
-    if (!h.ok) return { color: "status-danger", label: "offline" }
-    if (!h.models.length) return { color: "status-warning", label: "free" }
-    return { color: "status-success", label: modelLabel(h.models[0]) }
+    if (disabled().includes(h.provider)) return { color: "text-muted", label: "off", models: [] }
+    if (!h.ok) return { color: "status-danger", label: "offline", models: [] }
+    if (!h.models.length) return { color: "status-warning", label: "free", models: [] }
+    if (h.models.length > 1) return { color: "status-danger", label: "overloaded", models: h.models }
+    return { color: "status-info", label: modelLabel(h.models[0]), models: h.models }
   }
   const dot = (color) => ui.text("●", { size: 9, color })
   const mySession = (sessionId) => sessionId || ""
@@ -153,11 +154,22 @@ module.exports = plugin.defineWindow((ctx) => {
 
   const serverRow = (view, h) => {
     const state = hostState(h)
+    const multiple = state.models.length > 1
+    const modelBits = state.models.length
+      ? state.models.flatMap((m, i) => [
+          i ? ui.text("·", { size: 11, color: "text-weaker" }) : null,
+          ui.text(modelLabel(m), {
+            size: 11,
+            color: multiple ? "status-danger" : "text-weak",
+            truncate: true,
+          }),
+        ])
+      : [ui.text(state.label, { size: 11, color: "text-weak", truncate: true })]
     return ui.row({ justify: "between", align: "center", gap: 8 }, [
-      ui.row({ align: "center", gap: 6, grow: 1, shrink: true }, [
+      ui.row({ align: "center", gap: 6, grow: 1, shrink: true, wrap: true }, [
         dot(state.color),
         ui.text(h.label, { weight: "semibold" }),
-        ui.text(state.label, { size: 11, color: "text-weak", truncate: true }),
+        ...modelBits,
       ]),
       ui.switch({
         checked: !disabled().includes(h.provider),
