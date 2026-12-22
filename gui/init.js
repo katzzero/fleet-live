@@ -17,12 +17,12 @@ const short = (id) => String(id || "").slice(-6)
 const clock = (ts) => (ts ? new Date(ts).toLocaleTimeString() : "--:--:--")
 const compact = (n) =>
   n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}K` : String(n ?? 0)
-const modelLabel = (tag) => {
-  if (!tag) return ""
-  const [name, ctx] = String(tag).split("@")
-  const base = name.split("/").pop().split(":")[0]
-  const k = ctx ? ` ${Math.round(Number(ctx) / 1024)}K` : ""
-  return `${base}${k}`
+const modelLabel = (m) => {
+  if (!m || !m.name) return ""
+  const base = String(m.name).split("/").pop().split(":")[0]
+  const k = m.ctx ? ` ${Math.round(Number(m.ctx) / 1024)}K` : ""
+  const g = m.size ? ` ${Math.round(Number(m.size) / 1e9)}G` : ""
+  return `${base}${k}${g}`
 }
 
 module.exports = plugin.defineWindow((ctx) => {
@@ -165,16 +165,34 @@ module.exports = plugin.defineWindow((ctx) => {
           }),
         ])
       : [ui.text(state.label, { size: 11, color: "text-weak", truncate: true })]
-    return ui.row({ justify: "between", align: "center", gap: 8 }, [
-      ui.row({ align: "center", gap: 6, grow: 1, shrink: true, wrap: true }, [
-        dot(state.color),
-        ui.text(h.label, { weight: "semibold" }),
-        ...modelBits,
+    const met = (snap?.metrics?.hosts ?? []).find((m) => m.provider === h.provider)
+    const stale = met ? Date.now() - met.at > 30000 : false
+    const ours = h.models.reduce((n, m) => n + (m.size || 0), 0)
+    const metricLine =
+      snap?.metrics?.enabled && met
+        ? ui.row({ gap: 8, wrap: true, pl: 15 }, [
+            ui.text(`cpu ${met.cpu}%`, { size: 10, color: stale ? "text-weaker" : "text-weak" }),
+            ui.text(`gpu ${met.gpu}%`, { size: 10, color: stale ? "text-weaker" : "text-weak" }),
+            ui.text(`mem ${met.memUsed}/${met.memTotal}G`, { size: 10, color: stale ? "text-weaker" : "text-weak" }),
+            ours ? ui.text(`ours ${Math.round(ours / 1e9)}G`, { size: 10, color: "status-info" }) : null,
+            met.who.length
+              ? ui.text(`who ${met.who.join(", ")}`, { size: 10, color: stale ? "text-weaker" : "text-weak", truncate: true })
+              : null,
+          ])
+        : null
+    return ui.col({ gap: 3 }, [
+      ui.row({ justify: "between", align: "center", gap: 8 }, [
+        ui.row({ align: "center", gap: 6, grow: 1, shrink: true, wrap: true }, [
+          dot(state.color),
+          ui.text(h.label, { weight: "semibold" }),
+          ...modelBits,
+        ]),
+        ui.switch({
+          checked: !disabled().includes(h.provider),
+          onChange: view.Handler(() => toggleServer(h)),
+        }),
       ]),
-      ui.switch({
-        checked: !disabled().includes(h.provider),
-        onChange: view.Handler(() => toggleServer(h)),
-      }),
+      metricLine,
     ])
   }
 
@@ -261,6 +279,12 @@ module.exports = plugin.defineWindow((ctx) => {
     wide: true,
     fallback: true,
     mobile: { title: "Fleet", order: 10, kind: "tab" },
+    onFocus: () => {
+      void act("metrics", { active: true })
+    },
+    onClose: () => {
+      void act("metrics", { active: false })
+    },
     render: (view, props) =>
       view.Memo("panel", `${version()}:${props.sessionId}`, () => {
         if (!snap) return ui.col({ pad: 12, gap: 8 }, [ui.text(error || "loading…", { size: 12, color: error ? "status-danger" : "text-weak" })])
@@ -278,7 +302,15 @@ module.exports = plugin.defineWindow((ctx) => {
         )
 
         rows.push(
-          section("servers", `${active}/${snap.hosts.length} with model`, (snap.hosts ?? []).map((h) => serverRow(view, h))),
+          section("servers", `${active}/${snap.hosts.length} with model`, [
+            ui.row({ gap: 6, align: "center" }, [
+              chip(view, `metrics ${snap?.metrics?.enabled ? "on" : "off"}`, !!snap?.metrics?.enabled, () =>
+                act("metrics", { enabled: !snap?.metrics?.enabled }),
+              ),
+              ui.text("ssh: cpu · gpu · mem · who · 10 s while open", { size: 10, color: "text-weaker", truncate: true }),
+            ]),
+            ...(snap.hosts ?? []).map((h) => serverRow(view, h)),
+          ]),
         )
 
         rows.push(

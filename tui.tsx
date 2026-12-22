@@ -91,7 +91,7 @@ export default Plugin.define({
             <For each={snap()?.hosts ?? []}>
               {(h) => (
                 <text fg={context.theme.text.base}>
-                  {h.label} {h.ok ? "" : "[offline]"} {h.models.join(",") || "free"}
+                  {h.label} {h.ok ? "" : "[offline]"} {h.models.map((m) => m.name).join(",") || "free"}
                   {h.sessions.length ? " <- " + h.sessions.map(short).join(",") : ""}
                 </text>
               )}

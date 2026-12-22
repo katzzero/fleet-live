@@ -1,14 +1,27 @@
 import { Plugin } from "@opencode/plugin"
 import { Fleet, MAIL_MAX_CHARS, type AgentConfig, type Comms, type CommsChannel, type CommsMessage, type Letter, type Snapshot } from "./rpc.js"
+import { execFile } from "node:child_process"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { promisify } from "node:util"
+
+const exec = promisify(execFile)
 
 type Host = { provider: string; label: string; baseUrl: string }
 type HostState = {
   label: string
   provider: string
   ok: boolean
-  models: { name: string; ctx: number }[]
+  models: { name: string; ctx: number; size: number }[]
+}
+type HostMetrics = {
+  provider: string
+  at: number
+  cpu: number
+  gpu: number
+  memUsed: number
+  memTotal: number
+  who: string[]
 }
 
 const POLL = 2_000
@@ -24,6 +37,8 @@ const AUTO_OFF_KEY = "mailAutoOff"
 const COMMS_CHANNELS_KEY = "commsChannels"
 const COMMS_MESSAGES_KEY = "commsMessages"
 const COMMS_CHANNEL_IDS = ["1", "2", "3"]
+const METRICS_KEY = "metricsEnabled"
+const METRICS_POLL = 10_000
 const zeroCounts = (): Counts => ({ input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 })
 function addTokens(into: Counts, t: any) {
   into.input += Number(t?.input ?? 0)
@@ -174,6 +189,78 @@ export default Plugin.define({
         await storage.set(AUTO_OFF_KEY, autoOff)
       } catch {}
     }
+    // Host metrics over SSH (memory, CPU, GPU, logged-in users), sampled only while a GUI panel asks for them.
+    let metricsEnabled = true
+    let metricsActive = false
+    const metricsCache = new Map<string, HostMetrics>()
+    const metricsBusy = new Set<string>()
+    async function loadMetricsEnabled() {
+      try {
+        metricsEnabled = (await storage.get(METRICS_KEY)) !== false
+      } catch {}
+    }
+    async function saveMetricsEnabled() {
+      try {
+        await storage.set(METRICS_KEY, metricsEnabled)
+      } catch {}
+    }
+    function parseMetrics(out: string): Omit<HostMetrics, "provider" | "at"> | undefined {
+      const lines = out.split("\n")
+      const total = Number(lines[0] ?? 0)
+      if (!total) return undefined
+      let cpu = 0
+      let gpu = 0
+      let memUsed = 0
+      const who = new Set<string>()
+      for (const line of lines) {
+        const idle = line.match(/CPU usage:.*?([\d.]+)% idle/)
+        if (idle) cpu = Math.max(0, Math.round(100 - Number(idle[1])))
+        const mem = line.match(/PhysMem:\s*([\d.]+)([MG])\s*used/)
+        if (mem) memUsed = Number(mem[1]) * (mem[2] === "G" ? 1 : 0.001)
+        const g = line.match(/"Device Utilization %"=(\d+)/)
+        if (g) gpu = Math.max(gpu, Number(g[1]))
+        if (/^\S+\s+(console|ttys|pts)/.test(line)) who.add(line.split(/\s+/)[0])
+      }
+      return { cpu, gpu, memUsed: Math.round(memUsed * 10) / 10, memTotal: Math.round(total / 2 ** 30), who: [...who] }
+    }
+    async function sampleMetrics() {
+      if (!metricsEnabled || !metricsActive) return
+      await Promise.all(
+        targets.map(async (h) => {
+          if (disabled.has(h.provider) || metricsBusy.has(h.provider)) return
+          let ip = ""
+          try {
+            ip = new URL(h.baseUrl).hostname
+          } catch {
+            return
+          }
+          if (!ip) return
+          metricsBusy.add(h.provider)
+          try {
+            const cmd = `sysctl -n hw.memsize; top -l 1 -n 0 | grep -E 'CPU usage|PhysMem'; ioreg -r -d 1 -w 0 -c IOAccelerator 2>/dev/null | grep -o '"Device Utilization %"=[0-9]*'; who`
+            const { stdout } = await exec(
+              "ssh",
+              [
+                "-o", "BatchMode=yes",
+                "-o", "ConnectTimeout=3",
+                "-o", "ControlMaster=auto",
+                "-o", "ControlPath=/tmp/ssh-fleet-%h",
+                "-o", "ControlPersist=120",
+                `administrator@${ip}`,
+                cmd,
+              ],
+              { timeout: 8000 },
+            )
+            const parsed = parseMetrics(stdout)
+            if (parsed) metricsCache.set(h.provider, { provider: h.provider, at: Date.now(), ...parsed })
+          } catch {}
+          finally {
+            metricsBusy.delete(h.provider)
+          }
+        }),
+      )
+    }
+    const metricsView = () => ({ enabled: metricsEnabled, hosts: [...metricsCache.values()] })
     async function loadComms() {
       try {
         const c = ((await storage.get(COMMS_CHANNELS_KEY)) ?? []) as CommsChannel[]
@@ -399,6 +486,7 @@ export default Plugin.define({
       auto: [],
       comms: { channels: [], messages: [] },
       sessionProjects: [],
+      metrics: { enabled: true, hosts: [] },
     }
     let fleetReg: Awaited<ReturnType<typeof ctx.rpc.register<typeof Fleet>>> | undefined
     let providerReg: { dispose: () => Promise<void> } | undefined
@@ -486,7 +574,7 @@ export default Plugin.define({
       const serverLine =
         s.hosts
           .map((h) => {
-            const resident = h.models.join(",") || "free"
+            const resident = h.models.map((m) => `${m.name}@${m.ctx}`).join(",") || "free"
             const uses = h.sessions.map(short).join(",")
             const off = disabled.has(h.provider) ? "[disabled]" : ""
             return `${h.label}:${resident}${uses ? "<-" + uses : ""}${h.ok ? "" : "[offline]"}${off}`
@@ -541,12 +629,12 @@ export default Plugin.define({
         targets.map(async (h) => {
           try {
             const res = await fetch(`${h.baseUrl}/api/ps`, { signal: AbortSignal.timeout(1500) })
-            const body = (await res.json()) as { models?: { name: string; context_length: number }[] }
+            const body = (await res.json()) as { models?: { name: string; context_length: number; size?: number }[] }
             return {
               label: h.label,
               provider: h.provider,
               ok: res.ok,
-              models: (body.models ?? []).map((m) => ({ name: m.name, ctx: m.context_length })),
+              models: (body.models ?? []).map((m) => ({ name: m.name, ctx: m.context_length, size: Number(m.size ?? 0) })),
             }
           } catch {
             return { label: h.label, provider: h.provider, ok: false, models: [] }
@@ -610,7 +698,7 @@ export default Plugin.define({
           label: h.label,
           provider: h.provider,
           ok: h.ok,
-          models: h.models.map((m) => `${m.name}@${m.ctx}`),
+          models: h.models.map((m) => ({ name: m.name, ctx: m.ctx, size: m.size })),
           sessions: byProvider.get(h.provider) ?? [],
         })),
         sessions,
@@ -624,6 +712,7 @@ export default Plugin.define({
           messages: [...commsMessages].sort((a, b) => b.at - a.at),
         },
         sessionProjects: [...sessionProjects].map(([session, p]) => ({ session, project: p.id, name: p.name })),
+        metrics: metricsView(),
       }
 
       if (fleetReg) void fleetReg.events.emit("updated", { updated: now })
@@ -635,6 +724,7 @@ export default Plugin.define({
     await loadAuto()
     await loadAutoOff()
     await loadComms()
+    await loadMetricsEnabled()
     providerReg = await ctx.provider.transform((editor) => {
       for (const provider of disabled) editor.remove(provider)
     })
@@ -653,6 +743,7 @@ export default Plugin.define({
     })
     await refresh()
     const timer = setInterval(() => void refresh(), POLL)
+    const metricsTimer = setInterval(() => void sampleMetrics(), METRICS_POLL)
 
     fleetReg = await ctx.rpc.register(Fleet, {
       agentConfig: async (input) => ({
@@ -678,7 +769,18 @@ export default Plugin.define({
             channels: [...commsChannels],
             messages: [...commsMessages].sort((a, b) => b.at - a.at),
           },
+          metrics: metricsView(),
         }
+      },
+      metrics: async (input) => {
+        const value = input as { enabled?: boolean; active?: boolean }
+        if (typeof value.enabled === "boolean") {
+          metricsEnabled = value.enabled
+          await saveMetricsEnabled()
+        }
+        if (typeof value.active === "boolean") metricsActive = value.active
+        if (metricsEnabled && metricsActive) void sampleMetrics()
+        return { enabled: metricsEnabled, active: metricsActive }
       },
       commsChannel: async (input) => {
         const value = input as { sessionID?: string; channel?: string; leave?: boolean; close?: boolean }
@@ -1208,6 +1310,7 @@ export default Plugin.define({
 
     return () => {
       clearInterval(timer)
+      clearInterval(metricsTimer)
       void hookReg.dispose()
       void hookRegDisabled?.dispose()
       void providerReg?.dispose()

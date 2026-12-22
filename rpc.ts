@@ -175,13 +175,39 @@ const sessionProject = {
   additionalProperties: false,
 } as const
 
+const loadedModel = {
+  type: "object",
+  properties: {
+    name: { type: "string" },
+    ctx: { type: "number" },
+    size: { type: "number" },
+  },
+  required: ["name", "ctx", "size"],
+  additionalProperties: false,
+} as const
+
+const hostMetrics = {
+  type: "object",
+  properties: {
+    provider: { type: "string" },
+    at: { type: "number" },
+    cpu: { type: "number" },
+    gpu: { type: "number" },
+    memUsed: { type: "number" },
+    memTotal: { type: "number" },
+    who: { type: "array", items: { type: "string" } },
+  },
+  required: ["provider", "at", "cpu", "gpu", "memUsed", "memTotal", "who"],
+  additionalProperties: false,
+} as const
+
 const host = {
   type: "object",
   properties: {
     label: { type: "string" },
     provider: { type: "string" },
     ok: { type: "boolean" },
-    models: { type: "array", items: { type: "string" } },
+    models: { type: "array", items: loadedModel },
     sessions: { type: "array", items: { type: "string" } },
   },
   required: ["label", "provider", "ok", "models", "sessions"],
@@ -220,8 +246,36 @@ export const Fleet = Rpc.define({
           auto: { type: "array", items: { type: "string" } },
           comms: comms,
           sessionProjects: { type: "array", items: sessionProject },
+          metrics: {
+            type: "object",
+            properties: {
+              enabled: { type: "boolean" },
+              hosts: { type: "array", items: hostMetrics },
+            },
+            required: ["enabled", "hosts"],
+            additionalProperties: false,
+          },
         },
-        required: ["updated", "agents", "hosts", "sessions", "prefs", "disabled", "tokens", "letters", "auto", "comms", "sessionProjects"],
+        required: ["updated", "agents", "hosts", "sessions", "prefs", "disabled", "tokens", "letters", "auto", "comms", "sessionProjects", "metrics"],
+        additionalProperties: false,
+      },
+    },
+    metrics: {
+      input: {
+        type: "object",
+        properties: {
+          enabled: { type: "boolean" },
+          active: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          enabled: { type: "boolean" },
+          active: { type: "boolean" },
+        },
+        required: ["enabled", "active"],
         additionalProperties: false,
       },
     },
@@ -348,10 +402,22 @@ export type CommsMessage = {
 
 export type Comms = { channels: CommsChannel[]; messages: CommsMessage[] }
 
+export type LoadedModel = { name: string; ctx: number; size: number }
+
+export type HostMetrics = {
+  provider: string
+  at: number
+  cpu: number
+  gpu: number
+  memUsed: number
+  memTotal: number
+  who: string[]
+}
+
 export type Snapshot = {
   updated: number
   agents: { id: string; sessions: string[] }[]
-  hosts: { label: string; provider: string; ok: boolean; models: string[]; sessions: string[] }[]
+  hosts: { label: string; provider: string; ok: boolean; models: LoadedModel[]; sessions: string[] }[]
   sessions: { id: string; agent: string; model: string; provider: string; age: number; parentID: string }[]
   prefs: { server: string; project: string; ttl: string }[]
   disabled: string[]
@@ -371,6 +437,7 @@ export type Snapshot = {
   auto: string[]
   comms: Comms
   sessionProjects: { session: string; project: string; name: string }[]
+  metrics: { enabled: boolean; hosts: HostMetrics[] }
 }
 
 
