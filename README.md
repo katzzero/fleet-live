@@ -42,7 +42,7 @@ Add the plugin to your `opencode.json`, pointing `package` at this directory:
 }
 ```
 
-Each entry maps an OpenCode provider id to a friendly label and the base URL of its configured server. `labels` and `providers` are entirely yours; the plugin only uses them to group and display data. OpenCode must already define those providers and their models — the plugin reads model/context limits from the same file.
+Each entry maps an OpenCode provider id to a friendly label and the base URL of its configured server. `labels` and `providers` are entirely yours; the plugin only uses them to group and display data. The list is optional and only needed for custom labels: any provider defined in `opencode.json` whose `baseURL` points at an Ollama endpoint (port `11434`, loopback excluded) is discovered automatically, so a new server appears in the fleet as soon as its provider is configured. OpenCode must already define those providers and their models — the plugin reads model/context limits from the same file.
 
 Restart OpenCode after changing the plugin list or its `options`.
 

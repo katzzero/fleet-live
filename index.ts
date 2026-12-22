@@ -114,7 +114,35 @@ function paramsOf(tag: string): string {
 export default Plugin.define({
   id: "fleet-live",
   async setup(ctx) {
-    const targets = (rows(ctx.options.hosts) as Host[]).filter((h) => h && h.provider && h.baseUrl)
+    const root = join(process.env.HOME ?? "", ".config", "opencode")
+    const cfg = JSON.parse(readFileSync(join(root, "opencode.json"), "utf8"))
+    // Configured hosts give the pretty labels; any other provider pointing at an Ollama
+    // endpoint is discovered from opencode.json so new servers need no code change.
+    const configuredHosts = (rows(ctx.options.hosts) as Host[]).filter((h) => h && h.provider && h.baseUrl)
+    const discoveredHosts: Host[] = []
+    {
+      const known = new Set(configuredHosts.map((h) => h.provider))
+      const knownUrl = new Set(configuredHosts.map((h) => h.baseUrl.replace(/\/+$/, "")))
+      for (const [pid, prov] of Object.entries<any>({ ...(cfg.provider ?? {}), ...(cfg.providers ?? {}) })) {
+        if (known.has(pid)) continue
+        const raw = String(prov?.settings?.baseURL ?? prov?.options?.baseURL ?? prov?.baseURL ?? "")
+        let url: URL
+        try {
+          url = new URL(raw)
+        } catch {
+          continue
+        }
+        if (url.port !== "11434") continue
+        if (["127.0.0.1", "localhost", "::1", "[::1]"].includes(url.hostname)) continue
+        const baseUrl = `http://${url.hostname}:11434`
+        if (knownUrl.has(baseUrl)) continue
+        const label = String(prov?.name ?? "").match(/\(([^)]+)\)/)?.[1] ?? `.${url.hostname.split(".").pop()}`
+        discoveredHosts.push({ provider: pid, label, baseUrl })
+        known.add(pid)
+        knownUrl.add(baseUrl)
+      }
+    }
+    const targets = [...configuredHosts, ...discoveredHosts]
     const hostOf = new Map(targets.map((h) => [h.provider, h.label]))
     // prefs live in shared plugin storage so every setup() instance sees the same data
     const storage = (ctx as unknown as {
@@ -502,8 +530,6 @@ export default Plugin.define({
       return `${host.label} (${host.provider}) ${enabled ? "enabled" : "DISABLED"}`
     }
 
-    const root = join(process.env.HOME ?? "", ".config", "opencode")
-    const cfg = JSON.parse(readFileSync(join(root, "opencode.json"), "utf8"))
     const limits = new Map<string, number>()
     for (const [pid, prov] of Object.entries<any>({ ...(cfg.provider ?? {}), ...(cfg.providers ?? {}) })) {
       for (const [mid, model] of Object.entries<any>(prov.models ?? {})) {

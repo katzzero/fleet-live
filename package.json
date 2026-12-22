@@ -1,6 +1,6 @@
 {
   "name": "fleet-live",
-  "version": "0.8.7",
+  "version": "0.8.8",
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
