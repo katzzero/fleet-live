@@ -195,9 +195,10 @@ const hostMetrics = {
     gpu: { type: "number" },
     memUsed: { type: "number" },
     memTotal: { type: "number" },
+    memPressurePct: { type: "number" },
     who: { type: "array", items: { type: "string" } },
   },
-  required: ["provider", "at", "cpu", "gpu", "memUsed", "memTotal", "who"],
+  required: ["provider", "at", "cpu", "gpu", "memUsed", "memTotal", "memPressurePct", "who"],
   additionalProperties: false,
 } as const
 
@@ -411,6 +412,7 @@ export type HostMetrics = {
   gpu: number
   memUsed: number
   memTotal: number
+  memPressurePct: number
   who: string[]
 }
 

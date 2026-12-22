@@ -190,6 +190,18 @@ module.exports = plugin.defineWindow((ctx) => {
             ui.text(`cpu ${met.cpu}%`, { size: 10, color: stale ? "text-weaker" : "text-weak" }),
             ui.text(`gpu ${met.gpu}%`, { size: 10, color: stale ? "text-weaker" : "text-weak" }),
             ui.text(`mem ${met.memUsed}/${met.memTotal}G`, { size: 10, color: stale ? "text-weaker" : "text-weak" }),
+            met.memPressurePct >= 0
+              ? ui.text(`pressure ${met.memPressurePct}%`, {
+                  size: 10,
+                  color: stale
+                    ? "text-weaker"
+                    : met.memPressurePct <= 50
+                      ? "status-success"
+                      : met.memPressurePct <= 80
+                        ? "status-warning"
+                        : "status-danger",
+                })
+              : null,
             ours ? ui.text(`ours ${Math.round(ours / 1e9)}G`, { size: 10, color: "status-info" }) : null,
             met.who.length
               ? ui.text(`who ${met.who.join(", ")}`, { size: 10, color: stale ? "text-weaker" : "text-weak", truncate: true })

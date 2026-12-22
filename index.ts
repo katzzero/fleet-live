@@ -21,6 +21,7 @@ type HostMetrics = {
   gpu: number
   memUsed: number
   memTotal: number
+  memPressurePct: number
   who: string[]
 }
 
@@ -239,17 +240,20 @@ export default Plugin.define({
       let cpu = 0
       let gpu = 0
       let memUsed = 0
+      let memPressurePct = -1
       const who = new Set<string>()
       for (const line of lines) {
         const idle = line.match(/CPU usage:.*?([\d.]+)% idle/)
         if (idle) cpu = Math.max(0, Math.round(100 - Number(idle[1])))
         const mem = line.match(/PhysMem:\s*([\d.]+)([MG])\s*used/)
         if (mem) memUsed = Number(mem[1]) * (mem[2] === "G" ? 1 : 0.001)
+        const memFree = line.match(/System-wide memory free percentage:\s*(\d+)%/)
+        if (memFree) memPressurePct = 100 - Number(memFree[1])
         const g = line.match(/"Device Utilization %"=(\d+)/)
         if (g) gpu = Math.max(gpu, Number(g[1]))
         if (/^\S+\s+(console|ttys|pts)/.test(line)) who.add(line.split(/\s+/)[0])
       }
-      return { cpu, gpu, memUsed: Math.round(memUsed * 10) / 10, memTotal: Math.round(total / 2 ** 30), who: [...who] }
+      return { cpu, gpu, memUsed: Math.round(memUsed * 10) / 10, memTotal: Math.round(total / 2 ** 30), memPressurePct, who: [...who] }
     }
     async function sampleMetrics() {
       if (!metricsEnabled || Date.now() > metricsActiveUntil) return
@@ -265,7 +269,7 @@ export default Plugin.define({
           if (!ip) return
           metricsBusy.add(h.provider)
           try {
-            const cmd = `sysctl -n hw.memsize; top -l 1 -n 0 | grep -E 'CPU usage|PhysMem'; ioreg -r -d 1 -w 0 -c IOAccelerator 2>/dev/null | grep -o '"Device Utilization %"=[0-9]*'; who`
+            const cmd = `sysctl -n hw.memsize; top -l 1 -n 0 | grep -E 'CPU usage|PhysMem'; memory_pressure 2>/dev/null | grep 'free percentage'; ioreg -r -d 1 -w 0 -c IOAccelerator 2>/dev/null | grep -o '"Device Utilization %"=[0-9]*'; who`
             const { stdout } = await exec(
               "ssh",
               [
