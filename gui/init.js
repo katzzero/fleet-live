@@ -108,6 +108,21 @@ module.exports = plugin.defineWindow((ctx) => {
       await rpc(method, input)
       refresh()
     })
+  let lastMetricsPing = 0
+  const pingMetrics = (force) => {
+    const now = Date.now()
+    if (!force && now - lastMetricsPing < 15_000) return
+    lastMetricsPing = now
+    task.spawn(async () => {
+      await rpc("metrics", { active: true })
+    })
+  }
+  const stopMetrics = () => {
+    lastMetricsPing = 0
+    task.spawn(async () => {
+      await rpc("metrics", { active: false })
+    })
+  }
   const toggleServer = (h) => act("setServer", { server: h.provider, enabled: disabled().includes(h.provider) })
   const toggleAuto = (sessionId) =>
     act("mailAuto", { sessionID: sessionId, enabled: !(snap?.auto ?? []).includes(sessionId) })
@@ -280,15 +295,16 @@ module.exports = plugin.defineWindow((ctx) => {
     fallback: true,
     mobile: { title: "Fleet", order: 10, kind: "tab" },
     onFocus: () => {
-      void act("metrics", { active: true })
+      pingMetrics(true)
     },
     onClose: () => {
-      void act("metrics", { active: false })
+      stopMetrics()
     },
     render: (view, props) =>
       view.Memo("panel", `${version()}:${props.sessionId}`, () => {
         if (!snap) return ui.col({ pad: 12, gap: 8 }, [ui.text(error || "loading…", { size: 12, color: error ? "status-danger" : "text-weak" })])
         const sid = props.sessionId
+        pingMetrics()
         const active = (snap.hosts ?? []).filter((h) => h.ok && h.models.length).length
         const pending = (snap.letters ?? []).filter((l) => !l.read)
         const autoOn = (snap.auto ?? []).includes(sid)

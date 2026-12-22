@@ -191,7 +191,7 @@ export default Plugin.define({
     }
     // Host metrics over SSH (memory, CPU, GPU, logged-in users), sampled only while a GUI panel asks for them.
     let metricsEnabled = true
-    let metricsActive = false
+    let metricsActiveUntil = 0
     const metricsCache = new Map<string, HostMetrics>()
     const metricsBusy = new Set<string>()
     async function loadMetricsEnabled() {
@@ -224,7 +224,7 @@ export default Plugin.define({
       return { cpu, gpu, memUsed: Math.round(memUsed * 10) / 10, memTotal: Math.round(total / 2 ** 30), who: [...who] }
     }
     async function sampleMetrics() {
-      if (!metricsEnabled || !metricsActive) return
+      if (!metricsEnabled || Date.now() > metricsActiveUntil) return
       await Promise.all(
         targets.map(async (h) => {
           if (disabled.has(h.provider) || metricsBusy.has(h.provider)) return
@@ -778,9 +778,10 @@ export default Plugin.define({
           metricsEnabled = value.enabled
           await saveMetricsEnabled()
         }
-        if (typeof value.active === "boolean") metricsActive = value.active
-        if (metricsEnabled && metricsActive) void sampleMetrics()
-        return { enabled: metricsEnabled, active: metricsActive }
+        if (typeof value.active === "boolean") metricsActiveUntil = value.active ? Date.now() + 30_000 : 0
+        const active = Date.now() < metricsActiveUntil
+        if (metricsEnabled && active) void sampleMetrics()
+        return { enabled: metricsEnabled, active }
       },
       commsChannel: async (input) => {
         const value = input as { sessionID?: string; channel?: string; leave?: boolean; close?: boolean }
