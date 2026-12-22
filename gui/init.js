@@ -109,9 +109,10 @@ module.exports = plugin.defineWindow((ctx) => {
       refresh()
     })
   let lastMetricsPing = 0
-  const pingMetrics = (force) => {
+  const pingMetrics = (force, active) => {
     const now = Date.now()
-    if (!force && now - lastMetricsPing < 15_000) return
+    const gap = active ? 15_000 : 600_000
+    if (!force && now - lastMetricsPing < gap) return
     lastMetricsPing = now
     task.spawn(async () => {
       await rpc("metrics", { active: true })
@@ -295,7 +296,7 @@ module.exports = plugin.defineWindow((ctx) => {
     fallback: true,
     mobile: { title: "Fleet", order: 10, kind: "tab" },
     onFocus: () => {
-      pingMetrics(true)
+      pingMetrics(true, true)
     },
     onClose: () => {
       stopMetrics()
@@ -304,7 +305,7 @@ module.exports = plugin.defineWindow((ctx) => {
       view.Memo("panel", `${version()}:${props.sessionId}`, () => {
         if (!snap) return ui.col({ pad: 12, gap: 8 }, [ui.text(error || "loading…", { size: 12, color: error ? "status-danger" : "text-weak" })])
         const sid = props.sessionId
-        pingMetrics()
+        pingMetrics(false, props.active)
         const active = (snap.hosts ?? []).filter((h) => h.ok && h.models.length).length
         const pending = (snap.letters ?? []).filter((l) => !l.read)
         const autoOn = (snap.auto ?? []).includes(sid)
