@@ -651,7 +651,38 @@ export default Plugin.define({
           commsLine = `\ncomms: ${parts.join(" | ")}`
         }
       }
-      return `<fleet-live>${current}\nagents: ${agentLine}\nservers: ${serverLine}${prefLine(now)}${tokLine}${mailLine}${commsLine}\n</fleet-live>`
+      return `<fleet-live>${current}\nrule: REQUIRED before delegating — call fleet_status first and pick a host marked "best"; never delegate blind.\nagents: ${agentLine}\nservers: ${serverLine}${prefLine(now)}${tokLine}${mailLine}${commsLine}\n</fleet-live>`
+    }
+
+    function recommend(s: Snapshot): string {
+      type Item = { label: string; kind: "best" | "busy" | "avoid"; reason: string; busy: number; models: number }
+      const items: Item[] = s.hosts.map((h) => {
+        const off = s.disabled.includes(h.provider)
+        if (off) return { label: h.label, kind: "avoid", reason: "disabled", busy: 0, models: h.models.length }
+        if (!h.ok) return { label: h.label, kind: "avoid", reason: "offline", busy: 0, models: h.models.length }
+        if (h.models.length > 1) {
+          return { label: h.label, kind: "avoid", reason: `overloaded:${h.models.length}models`, busy: h.sessions.length, models: h.models.length }
+        }
+        const busy = h.sessions.length
+        const warm = h.models[0]?.name?.split("/").pop()?.split(":")[0]
+        if (busy === 0) {
+          return {
+            label: h.label,
+            kind: "best",
+            reason: h.models.length === 0 ? "free,idle" : `idle,warm:${warm ?? "model"}`,
+            busy,
+            models: h.models.length,
+          }
+        }
+        return { label: h.label, kind: "busy", reason: `busy:${busy}${warm ? `,warm:${warm}` : ""}`, busy, models: h.models.length }
+      })
+      const byLabel = (a: Item, b: Item) => a.label.localeCompare(b.label)
+      const best = items.filter((x) => x.kind === "best").sort((a, b) => a.models - b.models || byLabel(a, b))
+      const busy = items.filter((x) => x.kind === "busy").sort((a, b) => a.busy - b.busy || a.models - b.models || byLabel(a, b))
+      const avoid = items.filter((x) => x.kind === "avoid").sort(byLabel)
+      const fmt = (xs: Item[]) => xs.map((x) => `${x.label}(${x.reason})`).join(" ")
+      const parts = [best.length ? `best=${fmt(best)}` : "", busy.length ? `busy=${fmt(busy)}` : "", avoid.length ? `avoid=${fmt(avoid)}` : ""].filter(Boolean)
+      return `recommendation: ${parts.join(" | ") || "no hosts"}`
     }
 
     async function refresh() {
@@ -894,12 +925,12 @@ export default Plugin.define({
     const toolReg = await ctx.tool.transform((editor) => {
       editor.add({
         name: "fleet_status",
-        description: "Live state of agents in sessions and configured hosts with resident models.",
+        description: "Consult before delegating. Live state of agents/sessions and hosts, plus ranked host recommendation (best/busy/avoid).",
         input: { type: "object", properties: {}, additionalProperties: false },
         options: { codemode: false },
         execute: async () => {
           await refresh()
-          return { content: render(snap, undefined, callerProject, execSessionID || callerID) }
+          return { content: `${render(snap, undefined, callerProject, execSessionID || callerID)}\n${recommend(snap)}` }
         },
       })
       editor.add({
