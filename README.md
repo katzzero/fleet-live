@@ -62,6 +62,7 @@ Restart OpenCode after changing the plugin list or its `options`.
 | `fleet_comms_channel { channel, leave?, close? }` | Join or leave one of the three fixed channels (`1`, `2`, `3`); `close: true` removes every member and clears its messages. No args lists your channels and members. |
 | `fleet_comms_send { channel, to, body }` | Send to a member (session id, full or last 6) or `omni` for all other members. Max 8000 chars. |
 | `fleet_comms_read { all? }` | Read your channel messages addressed to you or omni; marks delivered. `all: true` shows history. |
+| `fleet_watch { server?, cancel? }` | Watch for a server to become free (one-shot). Notifies this session when idle; `server` is a label/provider or `any`. Without args lists your watch. |
 
 `fleet_interrupt` fails closed: if the calling session cannot be identified, or the target was created by another session, it refuses. This prevents an agent from cancelling work it did not start.
 

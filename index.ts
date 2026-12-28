@@ -293,6 +293,65 @@ export default Plugin.define({
       )
     }
     const metricsView = () => ({ enabled: metricsEnabled, hosts: [...metricsCache.values()] })
+
+    type Watch = { sessionID: string; server: string; createdAt: number }
+    const watches: Watch[] = []
+    function isFreeHost(h: Snapshot["hosts"][number], dis: Set<string>) {
+      return !dis.has(h.provider) && h.ok && h.models.length <= 1 && h.sessions.length === 0
+    }
+    function resolveServerKey(raw: string): string | undefined {
+      const key = raw.trim().toLowerCase()
+      if (!key || key === "any") return "any"
+      const host = targets.find((h) => h.provider === key || h.label.toLowerCase() === key)
+      return host?.label
+    }
+    function watchLabel(server: string) {
+      return server === "any" ? "any" : targets.find((h) => h.label.toLowerCase() === server.toLowerCase())?.label ?? server
+    }
+    async function notifyWatch(w: Watch, hostLabel: string) {
+      try {
+        const text = `[fleet-watch] server ${hostLabel} is free now (idle). You can delegate.`
+        const synthetic = (
+          ctx.session as unknown as { synthetic: (args: Record<string, unknown>) => Promise<unknown> }
+        ).synthetic.bind(ctx.session)
+        for (const args of [
+          {
+            sessionID: w.sessionID,
+            text,
+            description: `Fleet: ${hostLabel} free`,
+            metadata: { fleetWatch: hostLabel },
+            delivery: "queue",
+            resume: true,
+          },
+          { sessionID: w.sessionID, text, delivery: "queue", resume: true },
+          { sessionID: w.sessionID, text, delivery: "queue" },
+        ]) {
+          try {
+            await synthetic(args)
+            return true
+          } catch {}
+        }
+      } catch {}
+      return false
+    }
+    async function checkWatches() {
+      if (!watches.length) return
+      const live = new Set(allSessions.map((s) => s.id))
+      for (let i = watches.length - 1; i >= 0; i--) if (!live.has(watches[i].sessionID)) watches.splice(i, 1)
+      const dis = new Set(snap.disabled)
+      const freeHosts = snap.hosts.filter((h) => isFreeHost(h, dis))
+      if (!freeHosts.length) return
+      for (let i = 0; i < watches.length; ) {
+        const w = watches[i]
+        const hit = w.server === "any" ? freeHosts[0] : freeHosts.find((h) => h.label.toLowerCase() === w.server.toLowerCase())
+        if (!hit) {
+          i++
+          continue
+        }
+        watches.splice(i, 1)
+        await notifyWatch(w, hit.label)
+      }
+    }
     async function loadComms() {
       try {
         const c = ((await storage.get(COMMS_CHANNELS_KEY)) ?? []) as CommsChannel[]
@@ -776,6 +835,9 @@ export default Plugin.define({
         metrics: metricsView(),
       }
 
+      try {
+        await checkWatches()
+      } catch {}
       if (fleetReg) void fleetReg.events.emit("updated", { updated: now })
     }
 
@@ -930,7 +992,63 @@ export default Plugin.define({
         options: { codemode: false },
         execute: async () => {
           await refresh()
-          return { content: `${render(snap, undefined, callerProject, execSessionID || callerID)}\n${recommend(snap)}` }
+          const sid = execSessionID || callerID
+          const own = watches.filter((w) => w.sessionID === sid)
+          const waiting = [...new Set(watches.map((w) => w.server))]
+          const ownLine = own.length ? `\nyour-watch: ${own.map((w) => watchLabel(w.server)).join(", ")} (waiting)` : ""
+          const waitingLine = waiting.length ? `\nwaiting: ${waiting.map((w) => watchLabel(w)).join(", ")}` : ""
+          return {
+            content: `${render(snap, undefined, callerProject, execSessionID || callerID)}\n${recommend(snap)}${ownLine}${waitingLine}`,
+          }
+        },
+      })
+      editor.add({
+        name: "fleet_watch",
+        description:
+          "Watch for a server to become free (one-shot). Notifies this session when the server is idle/best. Use server label/provider or 'any'. Without args lists your watch. cancel:true removes your watch.",
+        input: {
+          type: "object",
+          properties: {
+            server: { type: "string", description: "Server label/provider, or 'any' for the first free host" },
+            cancel: { type: "boolean", description: "Cancel your watch (for server, or all when server omitted)" },
+          },
+          additionalProperties: false,
+        },
+        options: { codemode: false },
+        execute: async (input) => {
+          const sid = execSessionID || callerID
+          if (!sid) return { content: "refused: calling session unknown" }
+          const value = input as { server?: string; cancel?: boolean }
+          const raw = String(value.server ?? "").trim()
+          if (value.cancel) {
+            const before = watches.length
+            for (let i = watches.length - 1; i >= 0; i--) {
+              const w = watches[i]
+              if (w.sessionID !== sid) continue
+              if (!raw) watches.splice(i, 1)
+              else {
+                const key = resolveServerKey(raw)
+                if (!key) return { content: `unknown server: ${raw}` }
+                if (w.server.toLowerCase() === key.toLowerCase()) watches.splice(i, 1)
+              }
+            }
+            const removed = before - watches.length
+            return { content: removed ? `watch removed (${removed})` : "no watch to remove" }
+          }
+          if (!raw) {
+            const own = watches.filter((w) => w.sessionID === sid)
+            return { content: own.length ? `your-watch: ${own.map((w) => watchLabel(w.server)).join(", ")} (waiting)` : "no watch" }
+          }
+          const key = resolveServerKey(raw)
+          if (!key) return { content: `unknown server: ${raw}. Use ${targets.map((h) => h.label).join("/")} or any` }
+          await refresh()
+          const dis = new Set(snap.disabled)
+          const freeHosts = snap.hosts.filter((h) => isFreeHost(h, dis))
+          const hit = key === "any" ? freeHosts[0] : freeHosts.find((h) => h.label.toLowerCase() === key.toLowerCase())
+          if (hit) return { content: `server already free: ${hit.label} (idle). No watch needed.` }
+          const exists = watches.some((w) => w.sessionID === sid && w.server.toLowerCase() === key.toLowerCase())
+          if (!exists) watches.push({ sessionID: sid, server: key, createdAt: Date.now() })
+          return { content: `watch set: ${watchLabel(key)} (one-shot). You will be notified when it is free.` }
         },
       })
       editor.add({
