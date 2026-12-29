@@ -28,12 +28,12 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE"
 rsync -a --exclude='.git' --exclude='node_modules' "$SRC/" "$STAGE/"
 
-# node_modules never changes between promotions: clone it from the live copy
-# (APFS copy-on-write when possible), else copy from staging.
+# node_modules never changes between promotions: copy from live (preferred) or staging.
+# Plain copy (no APFS clone) to avoid clonefile-related load issues on reload.
 if [ -d "$DST/node_modules" ]; then
-  cp -cR "$DST/node_modules" "$STAGE/node_modules" 2>/dev/null || rsync -a "$DST/node_modules" "$STAGE/"
+  rsync -a "$DST/node_modules/" "$STAGE/node_modules/"
 elif [ -d "$SRC/node_modules" ]; then
-  cp -cR "$SRC/node_modules" "$STAGE/node_modules" 2>/dev/null || rsync -a "$SRC/node_modules" "$STAGE/"
+  rsync -a "$SRC/node_modules/" "$STAGE/node_modules/"
 fi
 
 # 3. Swap by rename: exactly two directory events, never a partial tree.
@@ -46,4 +46,9 @@ mv "$STAGE" "$DST"
 for old in $(ls -dt "$BACKUPS"/fleet-live-old-* 2>/dev/null | tail -n +3); do rm -rf "$old"; done
 
 echo "promoted to $DST"
-echo "RESTART OpenCode before use. Roll back: rm -rf \"$DST\" && mv \"$BACKUPS/fleet-live-old-$STAMP\" \"$DST\""
+echo "Safe flow: disable plugin -> replace/promote -> re-enable/restart (hot reload can freeze)."
+if [ -d "$BACKUPS/fleet-live-old-$STAMP" ]; then
+  echo "RESTART OpenCode before use. Roll back: rm -rf \"$DST\" && mv \"$BACKUPS/fleet-live-old-$STAMP\" \"$DST\""
+else
+  echo "RESTART OpenCode before use. No previous live dir to roll back to (tarball backup in $BACKUPS, if any)."
+fi

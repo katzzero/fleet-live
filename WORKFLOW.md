@@ -16,6 +16,10 @@ project, so that `ReferenceError` broke all prompts.
    without the fleet-live block. No plugin bug may stop OpenCode.
 4. Promote only with `./promote.sh`, on explicit request. It validates, backs up the
    live path and copies in one shot. **Restart OpenCode afterwards.**
-5. If something fails after promotion: restore the `.bak.<timestamp>` and restart.
-6. `tui.tsx` has pre-existing typecheck errors (custom JSX is untyped).
+5. **Do not rely on hot reload for this plugin.** Replacing files while OpenCode is
+   running can make the server/UI freeze (observed; matches opencode hot-reload plugin
+   issues, e.g. #42898). Safe flow: disable plugin → remove/replace live folder →
+   place new version → re-enable/restart OpenCode.
+6. If something fails after promotion: restore the backup/old dir and restart.
+7. `tui.tsx` has pre-existing typecheck errors (custom JSX is untyped).
    That is why `npm run check` uses `tsconfig.check.json`, covering only edited files.
