@@ -294,8 +294,20 @@ export default Plugin.define({
     }
     const metricsView = () => ({ enabled: metricsEnabled, hosts: [...metricsCache.values()] })
 
+    const WATCHES_KEY = "watches"
     type Watch = { sessionID: string; server: string; createdAt: number }
-    const watches: Watch[] = []
+    let watches: Watch[] = []
+    async function loadWatches() {
+      try {
+        const saved = ((await storage.get(WATCHES_KEY)) ?? []) as Watch[]
+        watches = Array.isArray(saved) ? saved : []
+      } catch {}
+    }
+    async function saveWatches() {
+      try {
+        await storage.set(WATCHES_KEY, watches)
+      } catch {}
+    }
     function isFreeHost(h: Snapshot["hosts"][number], dis: Set<string>) {
       return !dis.has(h.provider) && h.ok && h.models.length <= 1 && h.sessions.length === 0
     }
@@ -335,22 +347,36 @@ export default Plugin.define({
       return false
     }
     async function checkWatches() {
+      await loadWatches()
       if (!watches.length) return
       const live = new Set(allSessions.map((s) => s.id))
-      for (let i = watches.length - 1; i >= 0; i--) if (!live.has(watches[i].sessionID)) watches.splice(i, 1)
+      let changed = false
+      if (live.size) {
+        const before = watches.length
+        watches = watches.filter((w) => live.has(w.sessionID))
+        changed = watches.length !== before
+      }
       const dis = new Set(snap.disabled)
       const freeHosts = snap.hosts.filter((h) => isFreeHost(h, dis))
-      if (!freeHosts.length) return
-      for (let i = 0; i < watches.length; ) {
-        const w = watches[i]
+      if (!freeHosts.length) {
+        if (changed) await saveWatches()
+        return
+      }
+      const keep: Watch[] = []
+      const fire: { watch: Watch; host: string }[] = []
+      for (const w of watches) {
         const hit = w.server === "any" ? freeHosts[0] : freeHosts.find((h) => h.label.toLowerCase() === w.server.toLowerCase())
         if (!hit) {
-          i++
+          keep.push(w)
           continue
         }
-        watches.splice(i, 1)
-        await notifyWatch(w, hit.label)
+        fire.push({ watch: w, host: hit.label })
       }
+      if (fire.length || changed) {
+        watches = keep
+        await saveWatches()
+      }
+      for (const f of fire) await notifyWatch(f.watch, f.host)
     }
     async function loadComms() {
       try {
@@ -1020,6 +1046,7 @@ export default Plugin.define({
           if (!sid) return { content: "refused: calling session unknown" }
           const value = input as { server?: string; cancel?: boolean }
           const raw = String(value.server ?? "").trim()
+          await loadWatches()
           if (value.cancel) {
             const before = watches.length
             for (let i = watches.length - 1; i >= 0; i--) {
@@ -1033,6 +1060,7 @@ export default Plugin.define({
               }
             }
             const removed = before - watches.length
+            if (removed) await saveWatches()
             return { content: removed ? `watch removed (${removed})` : "no watch to remove" }
           }
           if (!raw) {
@@ -1047,7 +1075,10 @@ export default Plugin.define({
           const hit = key === "any" ? freeHosts[0] : freeHosts.find((h) => h.label.toLowerCase() === key.toLowerCase())
           if (hit) return { content: `server already free: ${hit.label} (idle). No watch needed.` }
           const exists = watches.some((w) => w.sessionID === sid && w.server.toLowerCase() === key.toLowerCase())
-          if (!exists) watches.push({ sessionID: sid, server: key, createdAt: Date.now() })
+          if (!exists) {
+            watches.push({ sessionID: sid, server: key, createdAt: Date.now() })
+            await saveWatches()
+          }
           return { content: `watch set: ${watchLabel(key)} (one-shot). You will be notified when it is free.` }
         },
       })
