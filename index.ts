@@ -396,6 +396,10 @@ export default Plugin.define({
         await storage.set(COMMS_MESSAGES_KEY, commsMessages)
       } catch {}
     }
+    const commsLabel = (sessionID: string) => {
+      const p = sessionProjects.get(sessionID)
+      return p ? `${p.name}:${sessionID.slice(-6)}` : sessionID.slice(-6)
+    }
     const commsOf = (sessionID: string) => commsChannels.filter((c) => c.members.includes(sessionID))
     const commsUnread = (sessionID: string) =>
       commsMessages.filter(
@@ -730,7 +734,7 @@ export default Plugin.define({
                 !m.delivered.some((d) => d.sessionID === sessionID) &&
                 (m.toSession === sessionID || m.omni),
             ).length
-            const names = c.members.map((m) => sessionProjects.get(m)?.name ?? "?").join(", ")
+            const names = c.members.map((m) => commsLabel(m)).join(", ")
             return `#${c.id}[${names}]${unread ? ` ${unread} unread` : ""}`
           })
           commsLine = `\ncomms: ${parts.join(" | ")}`
@@ -1426,7 +1430,7 @@ export default Plugin.define({
               ? mine
                   .map(
                     (c) =>
-                      `#${c.id} [${c.members.map((m) => sessionProjects.get(m)?.name ?? "?").join(", ")}] ${commsUnread(sid)} unread`,
+                      `#${c.id} [${c.members.map((m) => commsLabel(m)).join(", ")}] ${commsUnread(sid)} unread`,
                   )
                   .join("\n")
               : "no comms channel joined",
@@ -1466,12 +1470,13 @@ export default Plugin.define({
             ? undefined
             : room.members.find((id) => id === to || id.toLowerCase().endsWith(to.toLowerCase()))
           if (!omni && !target) return { content: "recipient is not a channel member" }
+          const from = sessionProjects.get(sid)
           const msg: CommsMessage = {
             id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
             channel: room.id,
             fromSession: sid,
-            fromName: projectNames.get(sessionProjects.get(sid)?.id ?? "") ?? "?",
-            fromProject: sessionProjects.get(sid)?.id ?? "",
+            fromName: from ? `${from.name}:${sid.slice(-6)}` : sid.slice(-6),
+            fromProject: from?.id ?? "",
             toSession: target,
             omni,
             body,

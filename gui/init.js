@@ -376,7 +376,10 @@ module.exports = plugin.defineWindow((ctx) => {
               const unread = joined ? commsUnread(id, sid) : 0
               const names = room
                 ? room.members
-                    .map((m) => (snap.sessionProjects ?? []).find((x) => x.session === m)?.name ?? short(m))
+                    .map((m) => {
+                      const p = (snap.sessionProjects ?? []).find((x) => x.session === m)
+                      return p ? `${p.name}:${short(m)}` : short(m)
+                    })
                     .join(", ")
                 : ""
               return ui.row({ align: "center", gap: 6 }, [
