@@ -686,6 +686,41 @@ export default Plugin.define({
       )
     }
 
+    function agentsText(filter?: string) {
+      const needle = filter?.trim().toLowerCase()
+      const all = [...configs.values()].filter(
+        (c) =>
+          !needle ||
+          c.id.toLowerCase().includes(needle) ||
+          c.host.toLowerCase() === needle ||
+          c.provider.toLowerCase() === needle ||
+          c.model.toLowerCase().includes(needle),
+      )
+      if (!all.length) return "agent not found"
+      const byHost = new Map<string, AgentConfig[]>()
+      for (const c of all) {
+        const key = c.host || c.provider || "?"
+        const list = byHost.get(key) ?? []
+        list.push(c)
+        byHost.set(key, list)
+      }
+      const hostOrder = new Map(targets.map((t, i) => [t.label, i]))
+      const lines: string[] = []
+      for (const [host, items] of [...byHost].sort(
+        (a, b) => (hostOrder.get(a[0]) ?? 999) - (hostOrder.get(b[0]) ?? 999) || a[0].localeCompare(b[0]),
+      )) {
+        const h = targets.find((t) => t.label === host || t.provider === host)
+        const off = h && snap.disabled.includes(h.provider) ? " [DISABLED]" : ""
+        const live = snap.hosts.find((x) => x.provider === h?.provider)
+        const down = live && !live.ok ? " [OFFLINE]" : ""
+        lines.push(`${host}${off}${down}:`)
+        for (const c of items.sort((a, b) => a.id.localeCompare(b.id))) {
+          lines.push(`  - ${c.id} [${c.params} ctx ${Math.round(c.ctx / 1024)}K] ${c.model}`)
+        }
+      }
+      return lines.join("\n")
+    }
+
     function render(s: Snapshot, agentID?: string, project?: { id: string; name: string }, sessionID?: string) {
       const now = Date.now()
       const short = (id: string) => id.slice(-6)
@@ -1096,6 +1131,23 @@ export default Plugin.define({
         },
         options: { codemode: false },
         execute: async (input) => ({ content: configText((input as { agent?: string }).agent) }),
+      })
+      editor.add({
+        name: "fleet_agents",
+        description:
+          "List available agents and which server/host each runs on (grouped by server). Loaded on OpenCode start/restart. Use to pick the right agent for delegation.",
+        input: {
+          type: "object",
+          properties: {
+            filter: {
+              type: "string",
+              description: "Optional agent id/substring, server label/provider, or model substring",
+            },
+          },
+          additionalProperties: false,
+        },
+        options: { codemode: false },
+        execute: async (input) => ({ content: agentsText((input as { filter?: string }).filter) }),
       })
       editor.add({
         name: "fleet_prefer",

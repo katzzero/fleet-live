@@ -52,6 +52,7 @@ Restart OpenCode after changing the plugin list or its `options`.
 | --- | --- |
 | `fleet_status` | Live agents and resident models per host. |
 | `agent_config { agent? }` | Model, quantization and context for an agent; omit `agent` for all. |
+| `fleet_agents { filter? }` | Available agents grouped by server/host (catalog loaded at start/restart). |
 | `fleet_prefer { server, project?, ttl?, clear? }` | Advisory affinity. TTL accepts `30m`, `6h`, `1d` or seconds; defaults to `6h`, max `7d`. One project per server: locked until TTL expires or the owner clears it with `clear: true` and the same project. |
 | `fleet_server { server, enabled? }` | Enable or disable a server. Disabled providers are removed from the picker and delegation to their agents is refused. Persists across restarts. Omit `enabled` to report status. The desktop panel has an `on/off` toggle per server. |
 | `fleet_interrupt { sessionID?, agent? }` | Stop a running session by full/6-char ID or agent name. Only descendants of the caller are eligible. |
